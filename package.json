@@ -1,0 +1,14 @@
+{
+  "name": "wb-expert-lab",
+  "private": true,
+  "version": "0.3.1",
+  "scripts": {
+    "sync": "node scripts/sync-resources.mjs",
+    "build": "npm run sync && tauri build",
+    "dist": "node scripts/make-dist-app.mjs",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.4.0"
+  }
+}

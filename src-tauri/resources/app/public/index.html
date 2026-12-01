@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WorkBuddy 专家回归测试台</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">WB</div>
+    <div class="brand-text">
+      <h1>专家回归测试台 <span class="ver" id="app-version"></span></h1>
+      <p>改完专家 → 自动召唤 → 自动发送测试语句 → 收回回答</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="status-group" id="status-group">
+      <span class="pill" id="pill-app"><i></i>检测中…</span>
+      <span class="pill" id="pill-cdp"><i></i>调试端口</span>
+    </div>
+    <button class="btn ghost" id="btn-reveal" title="把 WorkBuddy 窗口切到前台">切到 WorkBuddy</button>
+    <button class="btn ghost" id="btn-restart" title="以自动化调试端口重启 WorkBuddy">重启 WorkBuddy</button>
+  </div>
+</header>
+
+<div class="banner" id="exe-banner" hidden>
+  <span id="exe-banner-text">没找到 WorkBuddy：请手动指一下它的安装位置</span>
+  <input id="exe-path" placeholder="C:\Program Files\WorkBuddy\WorkBuddy.exe" autocomplete="off" />
+  <button class="btn primary small" id="exe-detect">自动检测</button>
+  <button class="btn small" id="exe-browse">浏览…</button>
+  <button class="btn ghost small" id="exe-close">关闭</button>
+</div>
+
+<div class="banner" id="banner" hidden>
+  <span id="banner-text"></span>
+  <button class="btn primary small" id="banner-action">立即重启</button>
+  <button class="btn ghost small" id="banner-close">关闭</button>
+</div>
+
+<main class="layout">
+  <section class="panel form-panel">
+    <div class="panel-head">
+      <h2>发起一次测试</h2>
+      <button class="icon-btn" id="btn-refresh" title="刷新专家列表">↻</button>
+    </div>
+
+    <label class="field">
+      <span class="field-label">专家（填市场里显示的名字，可从下拉里选）</span>
+      <input id="expert-input" list="expert-list" placeholder="例如：高考志愿专业咨询师" autocomplete="off" />
+      <datalist id="expert-list"></datalist>
+    </label>
+
+    <label class="field grow">
+      <span class="field-label">测试语句</span>
+      <textarea id="prompt" rows="6" placeholder="输入这次要发给专家的测试语句…"></textarea>
+    </label>
+
+    <div class="chips-block">
+      <div class="chips-head">
+        <span>常用语句 <span class="chips-count" id="chips-count"></span></span>
+        <span class="chips-actions">
+          <button class="link-btn" id="btn-clear-prompts">清空</button>
+          <button class="link-btn" id="btn-save-prompt">把当前语句存为常用</button>
+        </span>
+      </div>
+      <div class="chips" id="prompt-chips"></div>
+    </div>
+
+    <div class="run-row">
+      <div class="run-buttons">
+        <button class="btn primary run" id="btn-run">
+          <span class="run-label">开始测试</span>
+          <span class="spinner" hidden></span>
+        </button>
+        <button class="btn ghost" id="btn-cancel" hidden title="中断这次测试，重置运行状态">取消</button>
+      </div>
+      <span class="hint" id="run-hint">会在 WorkBuddy 里新开一个对话，结果同时显示在右侧</span>
+    </div>
+
+    <div class="auto-box">
+      <div class="auto-row">
+        <button class="auto-btn" id="auto-toggle" type="button">开启自动循环</button>
+        <span class="auto-label">每</span>
+        <input id="auto-interval" type="number" min="1" step="1" value="5" />
+        <span class="auto-label">分钟一轮</span>
+      </div>
+      <div class="auto-status" id="auto-status">未开启</div>
+    </div>
+  </section>
+
+  <section class="panel results-panel">
+    <div class="panel-head">
+      <h2>测试记录</h2>
+      <span class="muted" id="run-count"></span>
+    </div>
+    <div id="runs" class="runs"></div>
+    <div class="empty" id="empty">
+      <div class="empty-mark">◎</div>
+      <p>还没有测试记录。左侧选好专家、写好测试语句，点「开始测试」。</p>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+dist-app/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# 内置 node 运行时：105MB，超过 GitHub 单文件 100MB 限制，不入库
+# 需要打包时把系统 node.exe 复制成 src-tauri/resources/wbnode.exe（见 README）
+src-tauri/resources/wbnode.exe
+
+# 运行期数据（测试记录 / 截图 / 日志）
+data/
+*.log
+
+# 根目录的开发截图
+/*.png
+
+# 系统
+.DS_Store
+Thumbs.db
