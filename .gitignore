@@ -8,8 +8,11 @@ src-tauri/target/
 src-tauri/gen/schemas/
 
 # 内置 node 运行时：105MB，超过 GitHub 单文件 100MB 限制，不入库
-# 需要打包时把系统 node.exe 复制成 src-tauri/resources/wbnode.exe（见 README）
+# 由 npm run setup 自动获取（本机 node 优先，没有就下载固定版本）
 src-tauri/resources/wbnode.exe
+
+# 打包用资源副本：由 npm run setup 从源码同步生成，不入库（避免仓库里出现旧代码副本）
+src-tauri/resources/app/
 
 # 运行期数据（测试记录 / 截图 / 日志）
 data/

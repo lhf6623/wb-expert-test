@@ -77,22 +77,25 @@ WorkBuddy 不是用自动化通道启动的。点界面上的「重启 WorkBuddy
 | 安装包 | `src-tauri/target/release/bundle/nsis/WorkBuddy-Expert-Lab_0.1.0_x64-setup.exe` | 26.7 MB，按当前用户安装 |
 | 便携版 | `dist-app/` | 免安装，双击 `wb-expert-lab.exe` 即用（整个文件夹一起拷走） |
 
-从仓库克隆后（`wbnode.exe` 不在仓库里）：
+从仓库克隆后（`wbnode.exe` 和打包资源副本都不在仓库里）：
 
     npm install
-    # 打包用的内置 node：复制一份系统 node 回来（105MB，放不进 GitHub）
-    copy "C:\Program Files\nodejs\node.exe" src-tauri\resources\wbnode.exe
-    npm run build
+    npm run setup     # 补齐内置 node + 从源码同步 resources
+    npm run build     # 会先自动 setup，再打包
 
 开发/调试（不需要打包）直接用系统 node：
 
     node server.mjs          # 只起后端，浏览器打开 http://127.0.0.1:8765
     npm run dev              # Tauri 开发模式（会自己起服务）
 
-重新打包：
+仓库里不放、构建时自动准备的东西：
 
-    npm install
-    npx tauri build
+| 东西 | 怎么来 |
+| --- | --- |
+| `src-tauri/resources/wbnode.exe` | `npm run setup`：优先复制本机 node，没有就从 npmmirror 下载固定版本 v26.12.1 并校验 |
+| `src-tauri/resources/app/**` | `npm run setup`：从源码同步（以前手工复制，容易发出去旧代码） |
+| `node_modules/`、`dist/`、`dist-app/`、`src-tauri/target/` | `npm install` / 构建产物 |
+| `data/`、根目录截图 | 运行期数据，不进仓库 |
 
 打包后运行细节：
 
