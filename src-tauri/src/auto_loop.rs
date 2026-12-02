@@ -102,6 +102,7 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
 
     let enabled = state.loop_state.lock().map(|inner| inner.enabled).unwrap_or(false);
     if !enabled {
+        crate::sync_tray(app);
         return snapshot(&state);
     }
 
@@ -110,7 +111,29 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
     } else {
         trigger(app.clone(), "开启后先跑一轮");
     }
+    crate::sync_tray(app);
     snapshot(&state)
+}
+
+/// 托盘菜单用：只切开关，专家 / 语句 / 间隔沿用当前状态。
+/// （窗口收在托盘里时，顺手能停掉自动循环，不用先把窗口翻出来。）
+pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let interval_min = app
+        .state::<AppState>()
+        .loop_state
+        .lock()
+        .map(|inner| std::cmp::max(1, inner.interval_sec / 60))
+        .unwrap_or(5);
+    apply(
+        app,
+        LoopInput {
+            enabled,
+            interval_min,
+            experts: Vec::new(),
+            expert: String::new(),
+            prompt: String::new(),
+        },
+    );
 }
 
 /// 排下一轮（整批结束后才会调用）
@@ -176,6 +199,7 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
                     "没有测试语句，自动循环暂停".into()
                 };
             }
+            crate::sync_tray(&app);
             return;
         }
 
@@ -203,6 +227,7 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
         }
 
         state.abort.store(false, Ordering::SeqCst);
+        crate::sync_tray(&app);
 
         let handle = app.clone();
         let names = experts.clone();
@@ -226,43 +251,46 @@ async fn on_done(app: &AppHandle, summary: BatchSummary) {
     let plan = {
         let Ok(mut inner) = state.loop_state.lock() else { return };
         if !inner.enabled {
-            return;
-        }
-
-        if summary.aborted {
-            inner.note = "已取消，自动循环继续待命".into();
-        } else if summary.failed > 0 {
-            inner.failures += 1;
-            if inner.failures >= 3 {
-                inner.enabled = false;
-                inner.pending = false;
-                inner.next_run_at = 0;
-                inner.note = format!(
-                    "连续 {} 轮有失败，自动循环已停止（{}）",
-                    inner.failures, summary.last_error
-                );
-                return;
+            None
+        } else {
+            if summary.aborted {
+                inner.note = "已取消，自动循环继续待命".into();
+            } else if summary.failed > 0 {
+                inner.failures += 1;
+                if inner.failures >= 3 {
+                    inner.enabled = false;
+                    inner.pending = false;
+                    inner.next_run_at = 0;
+                    inner.note = format!(
+                        "连续 {} 轮有失败，自动循环已停止（{}）",
+                        inner.failures, summary.last_error
+                    );
+                } else {
+                    inner.note = format!(
+                        "本轮 {}/{} 个专家成功（第 {} 次有失败）",
+                        summary.total - summary.failed,
+                        summary.total,
+                        inner.failures
+                    );
+                }
+            } else {
+                inner.failures = 0;
+                inner.note = format!("本轮 {} 个专家全部完成", summary.succeeded);
             }
-            inner.note = format!(
-                "本轮 {}/{} 个专家成功（第 {} 次有失败）",
-                summary.total - summary.failed,
-                summary.total,
-                inner.failures
-            );
-        } else {
-            inner.failures = 0;
-            inner.note = format!("本轮 {} 个专家全部完成", summary.succeeded);
-        }
 
-        if inner.pending {
-            inner.pending = false;
-            Some(Duration::from_millis(1500))
-        } else {
-            Some(Duration::from_secs(inner.interval_sec))
+            if !inner.enabled {
+                None
+            } else if inner.pending {
+                inner.pending = false;
+                Some(Duration::from_millis(1500))
+            } else {
+                Some(Duration::from_secs(inner.interval_sec))
+            }
         }
     };
 
     if let Some(delay) = plan {
         schedule_next(app, Some(delay));
     }
+    crate::sync_tray(app);
 }

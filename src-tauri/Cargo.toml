@@ -1,6 +1,6 @@
 [package]
 name = "wb-expert-lab"
-version = "0.5.0"
+version = "0.6.0"
 description = "WorkBuddy 专家回归测试台"
 edition = "2021"
 rust-version = "1.77"
@@ -8,11 +8,16 @@ rust-version = "1.77"
 # 不指定默认入口时，tauri dev 里的 cargo run 会报「无法确定要运行哪个 binary」。
 default-run = "wb-expert-lab"
 
+# 打包/独立运行时要开：关掉后 tauri 会按 dev 模式去找 devUrl（Vite），
+# 直接 `cargo build --release` 出来的 exe 会打开一个空白报错页。
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "time", "sync"] }

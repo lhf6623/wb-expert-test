@@ -10,7 +10,12 @@ pub mod state;
 pub mod store;
 pub mod wb;
 
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+/// 托盘图标 id：既要能在菜单/点击回调里找回它，也要给 auto_loop 更新提示语用
+const TRAY_ID: &str = "wb-expert-lab";
 
 /// 没有控制台后，panic 和启动错误要落到文件里，否则用户那边就是「静默失败」
 pub(crate) fn append_log(line: &str) {
@@ -38,17 +43,87 @@ fn install_panic_log() {
     }));
 }
 
+/// 把主窗口叫出来：托盘点击、托盘菜单「显示测试台」、重复启动都走这里。
+/// 最小化过就先还原，隐藏过就先显示，然后抢一次焦点。
+fn show_main(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// 托盘上的悬停提示跟着自动循环走：窗口收起来后，把鼠标停在图标上就知道还在不在跑。
+pub fn sync_tray(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let state = app.state::<state::AppState>();
+    let info = auto_loop::snapshot(&state);
+    let text = if info.enabled {
+        format!("WorkBuddy 测试台 · 自动循环中（第 {} 轮）", info.count)
+    } else {
+        "WorkBuddy 测试台 · 后台待命".to_string()
+    };
+    let _ = tray.set_tooltip(Some(text));
+}
+
+fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "显示测试台", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle-loop", "开启 / 停止自动循环", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&show, &toggle, &separator, &quit])?;
+
+    // 托盘图标自己会被 App 的资源表接管，这里不保存句柄也不会消失
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID);
+    // 沿用窗口图标；万一配置里没给图标也不至于起不来
+    if let Some(icon) = app.default_window_icon().cloned() {
+        tray = tray.icon(icon);
+    }
+    let _tray = tray
+        .tooltip("WorkBuddy 测试台 · 后台待命")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main(app),
+            "toggle-loop" => {
+                let enabled = {
+                    let state = app.state::<state::AppState>();
+                    !auto_loop::snapshot(&state).enabled
+                };
+                auto_loop::set_enabled(app, enabled);
+                append_log(if enabled { "tray: loop on" } else { "tray: loop off" });
+            }
+            "quit" => {
+                append_log("quit from tray");
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            // 左键单击直接叫回窗口；右键留给菜单
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
+            {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+
+    crate::append_log("tray ready");
+    Ok(())
+}
+
 pub fn run() {
     install_panic_log();
     append_log("app start");
 
-    tauri::Builder::default()
-        // 再次双击时聚焦已有窗口（否则两个实例抢 WebView2 数据目录，第二个会崩）
+    let app = tauri::Builder::default()
+        // 再次双击时把已有窗口叫回来（否则两个实例抢 WebView2 数据目录，第二个会崩）
+        // 窗口可能只是收在托盘里，所以这里也要 show()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_main(app);
         }))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -110,12 +185,32 @@ pub fn run() {
                 _ => builder,
             };
 
-            builder.build()?;
+            let window = builder.build()?;
+
+            // 关窗 = 收进托盘：窗口隐藏后进程、当前批次和自动循环都继续跑。
+            // 真要退出走托盘菜单的「退出」。
+            let hide_target = window.clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    crate::append_log("close requested");
+                    api.prevent_close();
+                    let _ = hide_target.hide();
+                    crate::append_log("window hidden to tray");
+                }
+            });
+
+            build_tray(app)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             append_log(&format!("[fatal] {e}"));
             panic!("error while running tauri application: {e}");
         });
+
+    app.run(|_app, event| match event {
+        tauri::RunEvent::ExitRequested { .. } => append_log("exit requested"),
+        tauri::RunEvent::Exit => append_log("exit"),
+        _ => {}
+    });
 }

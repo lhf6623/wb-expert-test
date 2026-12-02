@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ApiError } from '@/api/client'
 import type { LoopInput, Run, RunTestInput } from '@/api/types'
 import { useAppState } from '@/composables/useAppState'
@@ -48,8 +49,25 @@ watch(lastError, (message) => {
   if (message) toast.show('连不上本地服务：' + message)
 })
 
-onMounted(start)
-onUnmounted(stop)
+// 窗口从托盘叫回来时立刻拉一次状态：隐藏期间 WebView2 会降频，
+// 不主动刷新的话，界面上可能还停在几分钟前的进度。
+let unlistenFocus: (() => void) | undefined
+
+onMounted(async () => {
+  start()
+  try {
+    unlistenFocus = await getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) void store.refresh()
+    })
+  } catch {
+    // 纯浏览器里跑（pnpm dev:web）时没有窗口 API，忽略
+  }
+})
+
+onUnmounted(() => {
+  stop()
+  unlistenFocus?.()
+})
 
 function reportError(error: unknown) {
   if (error instanceof ApiError && error.code === 'NEED_RESTART') {

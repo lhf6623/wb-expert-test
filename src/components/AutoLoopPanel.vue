@@ -77,6 +77,7 @@ const statusText = computed(() => {
       <span class="auto-label">分钟一轮</span>
     </div>
     <div class="auto-status">{{ statusText }}</div>
+    <div class="auto-hint">关闭窗口不会停：会收进系统托盘继续跑，点托盘图标或再点一次应用即可恢复</div>
   </div>
 </template>
 
@@ -126,6 +127,14 @@ const statusText = computed(() => {
 
 .auto-box.on .auto-status {
   color: #0f8d5d;
+}
+
+.auto-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
+  border-top: 1px dashed var(--line);
+  padding-top: 6px;
 }
 
 .auto-btn {
