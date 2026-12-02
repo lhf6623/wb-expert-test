@@ -43,6 +43,13 @@ pub fn run() {
     append_log("app start");
 
     tauri::Builder::default()
+        // 再次双击时聚焦已有窗口（否则两个实例抢 WebView2 数据目录，第二个会崩）
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::remove_run,
@@ -57,11 +64,20 @@ pub fn run() {
         ])
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
-            let data_dir = app_data.join("data");
+
+            // 默认放在 %APPDATA%\cn.wbtest.expertlab；需要便携/隔离时可用环境变量覆盖
+            let data_dir = std::env::var("WB_DATA_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| app_data.join("data"));
+            let config_path = std::env::var("WB_CONFIG_PATH")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| app_data.join("config.json"));
+
             std::fs::create_dir_all(&data_dir)?;
             std::fs::create_dir_all(data_dir.join("shots"))?;
-
-            let config_path = app_data.join("config.json");
+            if let Some(parent) = config_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
             let app_state = state::AppState::new(
                 data_dir,
                 config_path.clone(),

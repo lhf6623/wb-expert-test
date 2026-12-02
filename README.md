@@ -76,6 +76,11 @@
       data\shots\        截图（最多保留 200 张，删记录时一起删）
       app.log            启动/崩溃日志（GUI 程序没有控制台，崩溃看这里）
 
+默认位置可以用环境变量覆盖（便携、隔离测试）：
+
+    WB_CONFIG_PATH=D:\portable\config.json
+    WB_DATA_DIR=D:\portable\data
+
 ## 自动循环
 
 左侧「自动循环」开关一打开就会先跑一轮，之后按间隔继续：
@@ -91,8 +96,15 @@
 WorkBuddy 不是用调试端口启动的。点应用里的「重启 WorkBuddy」，或双击 启动WorkBuddy-自动化版.cmd。
 
 **提示「没找到 WorkBuddy」**
-应用会按「设置里的路径 → 注册表 workbuddy:// → App Paths → 常见目录 → 运行中的进程」找。
-顶栏的提示条里可以「自动检测」「浏览…」手动选 `WorkBuddy.exe`，选完会记住。
+路径没有写死。应用按这个顺序找，取第一个真实存在的：
+
+1. `config.json` 里的 `workbuddyExe`（默认是空，表示交给后面几级）
+2. 注册表 `workbuddy://` 协议登记的打开方式
+3. 注册表 `App Paths\WorkBuddy.exe`
+4. 常见目录：`Program Files`、`Program Files (x86)`、`%LOCALAPPDATA%\Programs`
+5. 正在运行的 WorkBuddy 进程路径
+
+所以装在别处、配置里路径写错都能兜底。真找不到时，提示条里点「浏览…」手动选一次 `WorkBuddy.exe`，选完会写回配置。
 
 **改完专家后测的还是旧版本？**
 本工具测的是「市场里那一位专家」——详情页显示的那一版。刚改完还没发布 / 市场没更新，召唤到的仍是旧版本。

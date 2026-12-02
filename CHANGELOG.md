@@ -1,6 +1,10 @@
 # 更新记录
 
 ## 未发布（前后端重构中）
+- 修复：WorkBuddy 安装路径不再依赖写死值——启动脚本改为自动探测（注册表 workbuddy:// → App Paths → 常见目录 → 运行中进程），默认配置里 `workbuddyExe` 留空交给探测
+- 新增：`WB_CONFIG_PATH` / `WB_DATA_DIR` 环境变量，可把配置与数据放到任意位置（便携/测试）
+- 修复：重复启动应用会因两个实例抢 WebView2 数据目录而崩溃，现在第二个实例直接聚焦已有窗口后退出
+- 修复：启动脚本的换行符（.cmd 需要 CRLF）与 PowerShell 脚本编码（需要 UTF-8 BOM）
 - **后端迁移到 Rust（Tauri 命令层）**：环境探测（sysinfo + winreg）、专家列表、记录与配置读写、截图清理、启动/重启 WorkBuddy 已用 Rust 重写；前端改走 `invoke`，不再需要本地 HTTP 服务
 - 已移除 8765 HTTP 服务与 Node sidecar（打包不再内置 `wbnode.exe`）
 - 自动化流程已用 Rust 重写：10 步编排、Ctrl+A 覆盖 + 发送前强校验、`已完成 Ns` 优先的结束判定、取消与看门狗；真机跑通一轮（21.8s，回答 16 字）
