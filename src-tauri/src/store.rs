@@ -74,6 +74,29 @@ pub fn snapshot_runs(state: &AppState) -> Vec<Run> {
     state.runs.lock().map(|guard| guard.clone()).unwrap_or_default()
 }
 
+/// 就地改一条记录（只在内存里，必要时再 save_runs）
+pub fn update_run(state: &AppState, id: &str, f: impl FnOnce(&mut Run)) {
+    if let Ok(mut runs) = state.runs.lock() {
+        if let Some(run) = runs.iter_mut().find(|run| run.id == id) {
+            f(run);
+        }
+    }
+}
+
+/// 追加一条运行日志并落盘（日志只在步骤切换时写，频率很低）
+pub fn append_log(state: &AppState, id: &str, line: impl Into<String>) {
+    let line = line.into();
+    update_run(state, id, |run| {
+        let logs = run.logs.get_or_insert_with(Vec::new);
+        logs.push(line);
+        if logs.len() > 40 {
+            let drop = logs.len() - 40;
+            logs.drain(0..drop);
+        }
+    });
+    let _ = save_runs(state);
+}
+
 /// 写盘 + 截断 + 清理孤儿截图
 pub fn save_runs(state: &AppState) -> Result<(), CmdError> {
     let runs = {

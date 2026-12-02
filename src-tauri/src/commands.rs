@@ -2,7 +2,7 @@
 use std::sync::atomic::Ordering;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::models::{
     AppConfig, AppStateSnapshot, CmdError, ConfigPatch, EnvInfo, LoopInput, LoopState, RunTestInput,
@@ -186,16 +186,69 @@ pub async fn restart_workbuddy(state: State<'_, AppState>) -> Result<RestartResu
     Ok(RestartResult { ok, port, pid })
 }
 
-// ---- 尚未移植到 Rust 的部分 ----
-
-#[tauri::command]
-pub async fn run_test(_state: State<'_, AppState>, _input: RunTestInput) -> Result<OkResult, CmdError> {
-    Err(CmdError::new("NOT_READY", "自动化流程正在移植到 Rust，这一步还没接上"))
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    pub run: crate::models::Run,
 }
 
 #[tauri::command]
-pub async fn cancel(_state: State<'_, AppState>) -> Result<CancelResult, CmdError> {
-    Ok(CancelResult { ok: true, cancelled: false })
+pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunResult, CmdError> {
+    let prompt = input.prompt.trim().to_string();
+    let expert = input.expert.trim().to_string();
+    if prompt.is_empty() {
+        return Err(CmdError::new("BAD_ARGS", "测试语句为空"));
+    }
+    if expert.is_empty() {
+        return Err(CmdError::new("BAD_ARGS", "专家名为空"));
+    }
+
+    let state = app.state::<AppState>();
+    let inner = state.inner();
+    crate::automation::ensure_busy(inner)?;
+
+    let config = crate::store::read_config(inner);
+    let port = if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port };
+    let timeout_ms = if config.timeout_sec == 0 { 300_000 } else { config.timeout_sec * 1000 };
+
+    let run = crate::automation::new_run(&expert, &prompt);
+    if let Ok(mut runs) = inner.runs.lock() {
+        runs.insert(0, run.clone());
+    }
+    crate::store::save_runs(inner)?;
+    inner.abort.store(false, Ordering::SeqCst);
+
+    let handle = app.clone();
+    let run_id = run.id.clone();
+    tauri::async_runtime::spawn(async move {
+        let app_state = handle.state::<AppState>();
+        crate::automation::execute(app_state.inner(), &run_id, port, &expert, &prompt, timeout_ms).await;
+    });
+
+    Ok(RunResult { run })
+}
+
+#[tauri::command]
+pub async fn cancel(state: State<'_, AppState>) -> Result<CancelResult, CmdError> {
+    let inner = state.inner();
+    if !inner.busy.load(Ordering::SeqCst) {
+        return Ok(CancelResult { ok: true, cancelled: false });
+    }
+    inner.abort.store(true, Ordering::SeqCst);
+
+    let running_id = inner
+        .runs
+        .lock()
+        .ok()
+        .and_then(|runs| runs.iter().find(|run| run.status == "running").map(|run| run.id.clone()));
+    if let Some(id) = running_id {
+        crate::store::update_run(inner, &id, |run| {
+            run.step = "cancel".into();
+            run.step_text = "正在取消…".into();
+        });
+        let _ = crate::store::save_runs(inner);
+    }
+    Ok(CancelResult { ok: true, cancelled: true })
 }
 
 #[tauri::command]

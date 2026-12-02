@@ -1,4 +1,5 @@
 // WorkBuddy 专家回归测试台：Tauri 壳 + Rust 后端。
+pub mod automation;
 pub mod cdp;
 pub mod commands;
 pub mod env;
@@ -6,6 +7,7 @@ pub mod experts;
 pub mod models;
 pub mod state;
 pub mod store;
+pub mod wb;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 

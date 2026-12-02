@@ -26,6 +26,7 @@ pub struct AppState {
     pub exe_cache: Mutex<Option<ExeCache>>,
     pub probe_cache: Mutex<Option<ProbeCache>>,
     pub busy: AtomicBool,
+    pub abort: AtomicBool,
     pub version: String,
 }
 
@@ -42,6 +43,7 @@ impl AppState {
             exe_cache: Mutex::new(None),
             probe_cache: Mutex::new(None),
             busy: AtomicBool::new(false),
+            abort: AtomicBool::new(false),
             version,
         }
     }
