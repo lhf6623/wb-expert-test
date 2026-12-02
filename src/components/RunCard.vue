@@ -29,10 +29,6 @@ const runningText = computed(() => {
   const base = props.run.stepText || '运行中…'
   return props.run.stage ? base + ' · ' + props.run.stage : base
 })
-
-const shotUrl = computed(() =>
-  props.run.shot ? props.run.shot + '?t=' + (props.run.finishedAt || Date.now()) : '',
-)
 </script>
 
 <template>
@@ -73,7 +69,6 @@ const shotUrl = computed(() =>
         <div class="run-actions">
           <button class="btn small" @click="emit('copy', run)">复制回答</button>
           <button class="btn small" @click="emit('reuse', run.prompt)">复用这条语句</button>
-          <a v-if="shotUrl" class="btn small" :href="shotUrl" target="_blank" rel="noreferrer">看界面截图</a>
           <button class="btn small ghost" @click="emit('remove', run.id)">删除</button>
         </div>
       </template>
