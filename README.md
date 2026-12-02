@@ -36,17 +36,19 @@
 
 ### 开发
 
-    npm install
-    npm run dev        # tauri dev：自动起 Vite、编译 Rust、打开应用
+    pnpm install
+    pnpm dev           # tauri dev：自动起 Vite、编译 Rust、打开应用
 
 只调前端时：
 
-    npm run dev:web    # 只起 Vite（此时 invoke 不可用，页面数据会报"调用本地命令失败"）
+    pnpm dev:web       # 只起 Vite（此时 invoke 不可用，页面数据会报"调用本地命令失败"）
 
 ### 打包（自己来）
 
-    npm run build      # tauri build → src-tauri/target/release/bundle/nsis/
-    npm run dist       # 可选：把 exe 复制到 dist-app/ 做便携版
+    pnpm build         # tauri build → src-tauri/target/release/bundle/nsis/
+    pnpm dist          # 可选：把 exe 复制到 dist-app/ 做便携版
+
+> 用 npm 也行，脚本同名（`npm run dev` / `npm run build`）；仓库只保留 `pnpm-lock.yaml`。
 
 ## 目录
 
