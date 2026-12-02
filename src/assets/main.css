@@ -1,0 +1,32 @@
+/* 全局基础样式：重置 + 设计令牌。组件自己的样式放在各自 SFC 的 <style scoped> 里。 */
+:root {
+  color-scheme: light;
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-text: #2b3038;
+  --color-muted: #6b7482;
+  --color-border: #e5e8ee;
+  --color-accent: #3b6df6;
+  --color-ok: #1a9f5a;
+  --color-bad: #d94848;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 14px/1.6 -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+
+button {
+  font: inherit;
+}
+
+#app {
+  min-height: 100vh;
+}

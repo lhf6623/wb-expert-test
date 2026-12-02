@@ -2,10 +2,14 @@
   "name": "wb-expert-lab",
   "private": true,
   "version": "0.3.1",
+  "type": "module",
   "scripts": {
     "setup": "node scripts/prepare.mjs",
     "sync": "node scripts/sync-resources.mjs",
     "fetch-node": "node scripts/fetch-node.mjs",
+    "dev:web": "vite",
+    "build:web": "vue-tsc --noEmit && vite build",
+    "preview:web": "vite preview",
     "build": "npm run setup && tauri build",
     "dist": "node scripts/make-dist-app.mjs",
     "dev": "npm run setup && tauri dev"
