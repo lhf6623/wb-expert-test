@@ -3,6 +3,7 @@
 ## 0.4.0
 - 修复：「切到 WorkBuddy」没反应。CDP 的 `Page.bringToFront` 只激活渲染页、不触发 Windows 前台切换，改为原生 Win32 激活（`ShowWindow` + `AttachThreadInput` + `SetForegroundWindow`）；关窗到托盘（窗口隐藏）时用 `SW_SHOW` 叫回来，最小化时 `SW_RESTORE`；CDP 仅作兜底
 - **重构**：后端从 Node 迁移到 Rust（Tauri 命令层，单进程、无 sidecar、无 8765 服务），前端从原生 JS 迁移到 Vue 3.5 + TypeScript + Vite
+- 移除：测试记录卡片上的「在 WorkBuddy 中查看」按钮（和顶栏「切到 WorkBuddy」重复，且不会定位到该条记录对应的会话）
 - 新增：**多专家测试**。一次「开始测试」可以添加多个专家，按顺序串行执行（上一个跑完才跑下一个），每个专家一条记录并带批次序号（如「批次 2/3」）；单个失败不中断整批
 - 自动循环改为**每轮跑全部专家**：整批跑完后再等待配置的间隔进入下一轮，不会与上一轮重叠
 - 配置里的 `experts` 改为列表（旧的单值 `expert` 自动兼容迁移）

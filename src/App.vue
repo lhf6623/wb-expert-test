@@ -261,7 +261,6 @@ async function handleSaveExePath(path: string) {
         @remove="handleRemove"
         @reuse="handleReuse"
         @copy="handleCopy"
-        @reveal="handleReveal"
       />
     </section>
   </main>

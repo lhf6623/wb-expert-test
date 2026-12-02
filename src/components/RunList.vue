@@ -8,7 +8,6 @@ const emit = defineEmits<{
   remove: [id: string]
   reuse: [prompt: string]
   copy: [run: Run]
-  reveal: []
 }>()
 </script>
 
@@ -21,7 +20,6 @@ const emit = defineEmits<{
       @remove="emit('remove', $event)"
       @reuse="emit('reuse', $event)"
       @copy="emit('copy', $event)"
-      @reveal="emit('reveal')"
     />
   </div>
   <div v-else class="empty">

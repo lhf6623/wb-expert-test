@@ -9,7 +9,6 @@ const emit = defineEmits<{
   remove: [id: string]
   reuse: [prompt: string]
   copy: [run: Run]
-  reveal: []
 }>()
 
 const badge = computed(() => {
@@ -73,7 +72,6 @@ const shotUrl = computed(() =>
         <div class="a-text" :class="{ empty: !run.answer }">{{ run.answer || '（空）' }}</div>
         <div class="run-actions">
           <button class="btn small" @click="emit('copy', run)">复制回答</button>
-          <button class="btn small" @click="emit('reveal')">在 WorkBuddy 中查看</button>
           <button class="btn small" @click="emit('reuse', run.prompt)">复用这条语句</button>
           <a v-if="shotUrl" class="btn small" :href="shotUrl" target="_blank" rel="noreferrer">看界面截图</a>
           <button class="btn small ghost" @click="emit('remove', run.id)">删除</button>
