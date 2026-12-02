@@ -9,10 +9,7 @@
     "dev:web": "vite",
     "build:web": "vue-tsc --noEmit && vite build",
     "preview:web": "vite preview",
-    "dist": "node scripts/make-dist-app.mjs",
-    "setup": "node scripts/prepare.mjs",
-    "sync": "node scripts/sync-resources.mjs",
-    "fetch-node": "node scripts/fetch-node.mjs"
+    "dist": "node scripts/make-dist-app.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.1",

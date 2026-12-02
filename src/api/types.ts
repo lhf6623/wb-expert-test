@@ -1,4 +1,4 @@
-// 后端（server.mjs）返回的数据结构。改后端契约时同步改这里。
+// 后端（src-tauri/src/models.rs）返回的数据结构。改契约时两边同步。
 
 export type RunStatus = 'running' | 'done' | 'error'
 

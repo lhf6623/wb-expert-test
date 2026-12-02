@@ -4,8 +4,6 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
-  // 迁移期：public/ 还是旧版界面（由 Node 服务提供），别让 Vite 把它拷进 dist
-  publicDir: false,
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
