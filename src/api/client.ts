@@ -1,4 +1,5 @@
-// 本地 Node 服务的类型化客户端。开发时由 Vite 代理到 127.0.0.1:8765。
+// 通过 Tauri invoke 调 Rust 命令（原来的 8765 HTTP API 已不再使用）。
+import { invoke } from '@tauri-apps/api/core'
 import type {
   AppConfig,
   AppStateSnapshot,
@@ -9,59 +10,70 @@ import type {
   RunTestInput,
 } from './types'
 
-export interface ApiErrorPayload {
-  error?: string
-  needRestart?: boolean
-  needExe?: boolean
-  cancelled?: boolean
+export interface CommandErrorPayload {
+  code?: string
+  message?: string
 }
 
 export class ApiError extends Error {
-  readonly status: number
-  readonly payload: ApiErrorPayload
+  readonly code: string
 
-  constructor(message: string, status: number, payload: ApiErrorPayload = {}) {
+  constructor(message: string, code = 'INTERNAL') {
     super(message)
     this.name = 'ApiError'
-    this.status = status
-    this.payload = payload
+    this.code = code
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let res: Response
+function toApiError(error: unknown): ApiError {
+  if (error && typeof error === 'object') {
+    const payload = error as CommandErrorPayload
+    if (payload.message) return new ApiError(payload.message, payload.code ?? 'INTERNAL')
+  }
+  return new ApiError(typeof error === 'string' ? error : '调用本地命令失败')
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
-    res = await fetch(path, {
-      headers: { 'Content-Type': 'application/json' },
-      ...init,
-    })
-  } catch {
-    throw new ApiError('连不上本地服务', 0)
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw toApiError(error)
   }
-
-  const payload = (await res.json().catch(() => ({}))) as ApiErrorPayload & T
-  if (!res.ok) {
-    throw new ApiError(payload.error || 'HTTP ' + res.status, res.status, payload)
-  }
-  return payload as T
 }
 
-const post = <T>(path: string, body?: unknown) =>
-  request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+export interface RestartOutcome {
+  ok: boolean
+  port: number
+  pid: number
+}
+
+export interface DetectOutcome {
+  ok: boolean
+  exePath: string
+  source: string
+  env: EnvInfo
+}
+
+export interface PickOutcome {
+  ok: boolean
+  cancelled: boolean
+  exePath: string
+  env?: EnvInfo | null
+}
 
 export const api = {
-  state: () => request<AppStateSnapshot>('/api/state'),
+  state: () => call<AppStateSnapshot>('get_state'),
 
-  runTest: (input: RunTestInput) => post<{ run: Run }>('/api/run', input),
-  cancel: () => post<{ ok: boolean; cancelled: boolean }>('/api/cancel'),
-  removeRun: (id: string) => request<{ ok: boolean }>('/api/run?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+  runTest: (input: RunTestInput) => call<{ run: Run }>('run_test', { input }),
+  cancel: () => call<{ ok: boolean; cancelled: boolean }>('cancel'),
+  removeRun: (id: string) => call<{ ok: boolean }>('remove_run', { id }),
 
-  saveConfig: (patch: Partial<AppConfig>) => post<{ ok: boolean; config: AppConfig }>('/api/config', patch),
+  saveConfig: (patch: Partial<AppConfig>) => call<{ ok: boolean; config: AppConfig }>('save_config', { patch }),
 
-  setLoop: (input: LoopInput) => post<{ ok: boolean; loop: LoopState }>('/api/loop', input),
+  setLoop: (input: LoopInput) => call<{ ok: boolean; loop: LoopState }>('set_loop', { input }),
 
-  restart: () => post<{ ok: boolean; port: number }>('/api/restart'),
-  reveal: () => post<{ ok: boolean; error?: string }>('/api/reveal'),
-  detectExe: () => post<{ ok: boolean; exePath: string; source: string; env: EnvInfo }>('/api/detect-exe'),
-  pickExe: () => post<{ ok: boolean; cancelled?: boolean; exePath?: string; env?: EnvInfo }>('/api/pick-exe'),
+  restart: () => call<RestartOutcome>('restart_workbuddy'),
+  reveal: () => call<{ ok: boolean }>('reveal'),
+  detectExe: () => call<DetectOutcome>('detect_exe'),
+  pickExe: () => call<PickOutcome>('pick_exe'),
 }

@@ -4,7 +4,10 @@
   "version": "0.3.1",
   "identifier": "cn.wbtest.expertlab",
   "build": {
-    "frontendDist": "dist"
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeDevCommand": "npm run dev:web",
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [],
@@ -14,26 +17,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
-    "icon": [
-      "icons/icon.ico"
-    ],
-    "resources": [
-      "resources/wbnode.exe",
-      "resources/app/server.mjs",
-      "resources/app/config.json",
-      "resources/app/version.json",
-      "resources/app/lib",
-      "resources/app/public"
-    ],
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": [
-          "SimpChinese"
-        ],
+        "languages": ["SimpChinese"],
         "displayLanguageSelector": false
       }
     }

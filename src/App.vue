@@ -54,7 +54,7 @@ onMounted(start)
 onUnmounted(stop)
 
 function reportError(error: unknown) {
-  if (error instanceof ApiError && error.status === 412) {
+  if (error instanceof ApiError && error.code === 'NEED_RESTART') {
     notice.value = {
       text: 'WorkBuddy 的自动化通道没开（需要用调试端口启动一次）。',
       actionText: '立即重启',
@@ -127,7 +127,7 @@ async function handleRestart() {
       }
     }
   } catch (error) {
-    if (error instanceof ApiError && error.payload.needExe) {
+    if (error instanceof ApiError && error.code === 'NEED_EXE') {
       exeDismissed.value = false
       notice.value = null
     }
