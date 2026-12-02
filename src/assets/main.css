@@ -1,32 +1,393 @@
-/* 全局基础样式：重置 + 设计令牌。组件自己的样式放在各自 SFC 的 <style scoped> 里。 */
+/* 全局：设计令牌 + 重置 + 跨组件复用的原子样式（.btn / .pill / .badge / 表单控件 / .banner）。
+   组件专属布局写在各 SFC 的 <style scoped> 里。 */
+
 :root {
-  color-scheme: light;
-  --color-bg: #f6f7f9;
-  --color-surface: #ffffff;
-  --color-text: #2b3038;
-  --color-muted: #6b7482;
-  --color-border: #e5e8ee;
-  --color-accent: #3b6df6;
-  --color-ok: #1a9f5a;
-  --color-bad: #d94848;
-  --radius: 10px;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --line: #e6e8ec;
+  --line-strong: #d6dae1;
+  --text: #1c2028;
+  --text-2: #5b6472;
+  --text-3: #8b94a3;
+  --brand: #2f5cf6;
+  --brand-weak: #eef2ff;
+  --ok: #17855b;
+  --ok-weak: #e7f6ef;
+  --warn: #b25c00;
+  --warn-weak: #fff3e3;
+  --err: #c0392b;
+  --err-weak: #fdecea;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
-  margin: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: 14px/1.6 -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  height: 100%;
 }
 
-button {
-  font: inherit;
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 #app {
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 1080px) {
+  body {
+    overflow: auto;
+  }
+
+  #app {
+    height: auto;
+    min-height: 100vh;
+  }
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- 按钮 ---------- */
+.btn {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: #fafbfc;
+  border-color: #c3c9d4;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(47, 92, 246, 0.25);
+}
+
+.btn.primary:hover {
+  background: #2a52e0;
+  border-color: #2a52e0;
+}
+
+.btn.ghost {
+  background: transparent;
+}
+
+.btn.small {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.icon-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--text-2);
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.icon-btn:hover {
+  background: #f7f8fa;
+}
+
+.link-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 状态药丸 ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #f1f3f6;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: 0 0 auto;
+}
+
+.pill.ok {
+  background: var(--ok-weak);
+  color: var(--ok);
+}
+
+.pill.ok i {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(23, 133, 91, 0.14);
+}
+
+.pill.bad {
+  background: var(--err-weak);
+  color: var(--err);
+}
+
+.pill.bad i {
+  background: var(--err);
+}
+
+/* ---------- 徽标 ---------- */
+.badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef1f5;
+  color: var(--text-2);
+}
+
+.badge.done {
+  background: var(--ok-weak);
+  color: var(--ok);
+}
+
+.badge.error {
+  background: var(--err-weak);
+  color: var(--err);
+}
+
+.badge.running {
+  background: var(--brand-weak);
+  color: var(--brand);
+}
+
+/* ---------- 表单控件 ---------- */
+select,
+textarea,
+input {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 9px 11px;
+  outline: none;
+  transition: 0.15s ease;
+}
+
+select:focus,
+textarea:focus,
+input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(47, 92, 246, 0.13);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 110px;
+  line-height: 1.65;
+}
+
+/* ---------- 提示条（两个 banner 共用外壳） ---------- */
+.banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 24px 0;
+  padding: 10px 14px;
+  background: var(--warn-weak);
+  border: 1px solid #ffe0b8;
+  color: var(--warn);
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.banner span {
+  flex: 1;
+  min-width: 160px;
+}
+
+/* ---------- 面板 ---------- */
+.panel-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+}
+
+/* ---------- 工具类 ---------- */
+.muted {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* ---------- 动画 ---------- */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---------- 暗色 ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --panel: #1b1e24;
+    --line: #2a2f38;
+    --line-strong: #3a4250;
+    --text: #e8ebf0;
+    --text-2: #aeb7c5;
+    --text-3: #7f8897;
+    --brand: #7d99ff;
+    --brand-weak: #1d2745;
+    --ok: #4ade80;
+    --ok-weak: #12301f;
+    --warn: #fbbf24;
+    --warn-weak: #33260c;
+    --err: #ff8b80;
+    --err-weak: #37191a;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  .pill {
+    background: #23272f;
+    color: var(--text-2);
+  }
+
+  .btn {
+    background: #22262e;
+    border-color: #3a4250;
+    color: var(--text);
+  }
+
+  .btn:hover {
+    background: #2a2f38;
+    border-color: #4a5364;
+  }
+
+  .btn.ghost {
+    background: transparent;
+  }
+
+  .btn.primary {
+    background: #4a6ef0;
+    border-color: #4a6ef0;
+    color: #fff;
+  }
+
+  .btn.primary:hover {
+    background: #3f61e0;
+    border-color: #3f61e0;
+  }
+
+  .icon-btn {
+    background: #23272f;
+    border-color: #3a4250;
+    color: var(--text-2);
+  }
+
+  select,
+  textarea,
+  input {
+    background: #191c22;
+    border-color: #3a4250;
+    color: var(--text);
+  }
+
+  .badge {
+    background: #262b34;
+    color: var(--text-2);
+  }
+
+  .badge.done {
+    background: var(--ok-weak);
+    color: var(--ok);
+  }
+
+  .badge.error {
+    background: var(--err-weak);
+    color: var(--err);
+  }
+
+  .badge.running {
+    background: var(--brand-weak);
+    color: #a9bcff;
+  }
+
+  .banner {
+    background: var(--warn-weak);
+    border-color: #5a4517;
+    color: #fbd38d;
+  }
 }

@@ -62,9 +62,25 @@ WorkBuddy 不是用自动化通道启动的。点界面上的「重启 WorkBuddy
 - lib/wb.mjs         页面操作原语（按文字找/点、真实输入、等待）
 - lib/proc.mjs       WorkBuddy 进程探测（tasklist → powershell 兜底）
 - lib/automation.mjs 测试流程编排
+- src/              新界面（Vue 3 + TS + Vite）：api/ 类型化客户端、composables/ 状态、components/ 组件
 - scripts/           资源同步 / 免安装版刷新
 - data/runs.json     历史记录；data/shots/ 截图
 - config.json        默认专家、常用语句、端口
+## 前端（Vue 3 + TS + Vite，迁移中）
+
+新界面在 `src/`，结构：
+
+    src/api/          类型化客户端（client.ts）与后端契约（types.ts）
+    src/composables/  useAppState（轮询 + 动作）、useDraft（表单草稿）、useToast
+    src/components/   TopBar / StatusPills / ExeBanner / NoticeBanner /
+                      RunForm / PromptChips / AutoLoopPanel / RunList / RunCard / ToastHost
+    src/assets/       设计令牌与共享原子样式（.btn / .pill / .badge / 表单控件）
+
+    npm run dev:web     # Vite 5173，自动代理 /api、/shots 到 127.0.0.1:8765
+    npm run build:web   # vue-tsc --noEmit + vite build → dist/
+
+迁移完成前，Node 服务与 Tauri 窗口仍然加载旧界面 `public/`。
+
 ## 桌面版（Tauri 打包）
 
 `src-tauri/` 是 Tauri 2 桌面壳：启动时自动拉起内置的 Node 服务（自带 node 运行时，不依赖系统 node），

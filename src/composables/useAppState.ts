@@ -143,8 +143,9 @@ function createAppState() {
   }
 
   async function restartWorkBuddy() {
-    await api.restart()
+    const res = await api.restart()
     await refresh()
+    return res
   }
 
   async function reveal() {
@@ -161,6 +162,11 @@ function createAppState() {
     const res = await api.pickExe()
     await refresh()
     return res
+  }
+
+  async function saveExePath(path: string) {
+    await api.saveConfig({ workbuddyExe: path })
+    await refresh()
   }
 
   return {
@@ -190,6 +196,7 @@ function createAppState() {
     reveal,
     detectExe,
     pickExe,
+    saveExePath,
   }
 }
 

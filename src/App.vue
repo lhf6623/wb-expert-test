@@ -1,72 +1,316 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { ApiError } from '@/api/client'
+import type { LoopInput, Run, RunTestInput } from '@/api/types'
 import { useAppState } from '@/composables/useAppState'
+import { useDraft } from '@/composables/useDraft'
+import { useToast } from '@/composables/useToast'
+import TopBar from './components/TopBar.vue'
+import ExeBanner from './components/ExeBanner.vue'
+import NoticeBanner from './components/NoticeBanner.vue'
+import RunForm from './components/RunForm.vue'
+import RunList from './components/RunList.vue'
+import ToastHost from './components/ToastHost.vue'
 
-const { env, version, loaded, lastError, start, stop } = useAppState()
+type SaveReason = 'saved' | 'removed' | 'cleared'
+
+const store = useAppState()
+const toast = useToast()
+const { setPrompt } = useDraft()
+
+const { env, experts, config, runs, loop, version, loaded, isRunning, lastError, start, stop } = store
+
+const exeDismissed = shallowRef(false)
+const restarting = shallowRef(false)
+const notice = shallowRef<{ text: string; actionText: string } | null>(null)
+
+const showExeBanner = computed(() => loaded.value && !env.value.installed && !exeDismissed.value)
+
+// 首次拿到状态后按需给一条引导（和旧版行为一致：只在启动时提示一次）
+watch(
+  loaded,
+  (isLoaded) => {
+    if (!isLoaded || notice.value) return
+    if (!env.value.running) {
+      notice.value = {
+        text: 'WorkBuddy 没在运行。点这里用「自动化通道」把它启动起来。',
+        actionText: '启动 WorkBuddy',
+      }
+    } else if (!env.value.cdp) {
+      notice.value = {
+        text: 'WorkBuddy 正在运行，但自动化通道没开。重启一次即可（会话记录不会丢）。',
+        actionText: '立即重启',
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(lastError, (message) => {
+  if (message) toast.show('连不上本地服务：' + message)
+})
 
 onMounted(start)
 onUnmounted(stop)
+
+function reportError(error: unknown) {
+  if (error instanceof ApiError && error.status === 412) {
+    notice.value = {
+      text: 'WorkBuddy 的自动化通道没开（需要用调试端口启动一次）。',
+      actionText: '立即重启',
+    }
+    return
+  }
+  toast.show(error instanceof Error ? error.message : String(error))
+}
+
+async function handleRun(input: RunTestInput) {
+  try {
+    await store.runTest(input)
+    toast.show('已开始测试，正在驱动 WorkBuddy…')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleCancel() {
+  try {
+    await store.cancel()
+    toast.show('已请求取消，正在收尾…')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleRemove(id: string) {
+  try {
+    await store.removeRun(id)
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+function handleReuse(text: string) {
+  setPrompt(text)
+  toast.show('已填入这条语句')
+}
+
+async function handleCopy(run: Run) {
+  try {
+    await navigator.clipboard.writeText(run.answer || '')
+    toast.show('回答已复制')
+  } catch {
+    toast.show('复制失败，可手动选中文本')
+  }
+}
+
+async function handleReveal() {
+  try {
+    await store.reveal()
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleRestart() {
+  if (restarting.value) return
+  restarting.value = true
+  try {
+    const res = await store.restartWorkBuddy()
+    if (res.ok) {
+      notice.value = null
+      toast.show('WorkBuddy 已带自动化通道重启（端口 ' + res.port + '）')
+    } else {
+      notice.value = {
+        text: '重启了 WorkBuddy，但调试端口没起来，请稍等几秒再点一次。',
+        actionText: '再试一次',
+      }
+    }
+  } catch (error) {
+    if (error instanceof ApiError && error.payload.needExe) {
+      exeDismissed.value = false
+      notice.value = null
+    }
+    reportError(error)
+  } finally {
+    restarting.value = false
+  }
+}
+
+async function handleSavePrompts(prompts: string[], reason: SaveReason) {
+  try {
+    await store.savePrompts(prompts)
+    toast.show(reason === 'saved' ? '已存为常用语句' : reason === 'removed' ? '已删除这条常用语句' : '常用语句已清空')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleSaveExpert(expert: string) {
+  if (!expert) return
+  try {
+    await store.saveExpert(expert)
+  } catch {
+    // 保存专家名失败不打扰用户，下次交互会再写入
+  }
+}
+
+async function handleLoop(input: LoopInput) {
+  const wasEnabled = loop.value.enabled
+  try {
+    await store.setLoop(input)
+    if (input.enabled !== wasEnabled) toast.show(input.enabled ? '自动循环已开启' : '自动循环已关闭')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleRefresh() {
+  await store.refresh()
+  toast.show('已刷新')
+}
+
+async function handleDetectExe() {
+  try {
+    const res = await store.detectExe()
+    if (res.ok) {
+      exeDismissed.value = true
+      toast.show('已找到 WorkBuddy：' + res.exePath)
+    } else {
+      toast.show('自动检测没找到，请点「浏览…」手动选 WorkBuddy.exe')
+    }
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handlePickExe() {
+  try {
+    const res = await store.pickExe()
+    if (res.ok) {
+      exeDismissed.value = true
+      toast.show('已设置 WorkBuddy 路径')
+    } else if (!res.cancelled) {
+      toast.show('没有选中文件')
+    }
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+async function handleSaveExePath(path: string) {
+  try {
+    await store.saveExePath(path)
+    const res = await store.detectExe()
+    if (res.ok) {
+      exeDismissed.value = true
+      toast.show('已找到 WorkBuddy：' + res.exePath)
+    } else {
+      toast.show('这个路径下没找到 WorkBuddy.exe，检查一下')
+    }
+  } catch (error) {
+    reportError(error)
+  }
+}
 </script>
 
 <template>
-  <main class="shell">
-    <h1 class="title">WorkBuddy 专家回归测试台</h1>
-    <p class="lead">Vue 3 + TypeScript + Vite 已跑通状态层，界面正在按组件边界迁移。</p>
+  <TopBar :env="env" :version="version" :restarting="restarting" @reveal="handleReveal" @restart="handleRestart" />
 
-    <p class="probe">
-      <span class="dot" :class="loaded ? (env.running ? 'ok' : 'bad') : ''" />
-      <span v-if="loaded">
-        {{ env.running ? 'WorkBuddy 已启动' : 'WorkBuddy 未启动' }}
-        <template v-if="version"> · v{{ version }}</template>
-      </span>
-      <span v-else>连接后端…</span>
-    </p>
+  <ExeBanner
+    v-if="showExeBanner"
+    :env="env"
+    @detect="handleDetectExe"
+    @browse="handlePickExe"
+    @save="handleSaveExePath"
+    @close="exeDismissed = true"
+  />
 
-    <p v-if="lastError" class="error">连不上本地服务：{{ lastError }}</p>
+  <NoticeBanner
+    v-if="notice"
+    :text="notice.text"
+    :action-text="notice.actionText"
+    :busy="restarting"
+    @action="handleRestart"
+    @close="notice = null"
+  />
+
+  <main class="layout">
+    <section class="panel form-panel">
+      <RunForm
+        :experts="experts"
+        :config="config"
+        :loop="loop"
+        :is-running="isRunning"
+        @run="handleRun"
+        @cancel="handleCancel"
+        @invalid="toast.show"
+        @save-prompts="handleSavePrompts"
+        @save-expert="handleSaveExpert"
+        @set-loop="handleLoop"
+        @refresh="handleRefresh"
+      />
+    </section>
+
+    <section class="panel results-panel">
+      <div class="panel-head">
+        <h2>测试记录</h2>
+        <span class="muted">{{ runs.length ? runs.length + ' 条记录' : '' }}</span>
+      </div>
+      <RunList
+        :runs="runs"
+        @remove="handleRemove"
+        @reuse="handleReuse"
+        @copy="handleCopy"
+        @reveal="handleReveal"
+      />
+    </section>
   </main>
+
+  <ToastHost />
 </template>
 
 <style scoped>
-.shell {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 64px 24px;
+.layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px 24px 22px;
+  align-items: stretch;
+  overflow: hidden;
 }
 
-.title {
-  margin: 0 0 8px;
-  font-size: 22px;
-}
-
-.lead {
-  margin: 0 0 24px;
-  color: var(--color-muted);
-}
-
-.probe {
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-muted);
+.form-panel {
+  gap: 14px;
+  overflow: hidden;
 }
 
-.dot.ok {
-  background: var(--color-ok);
+.results-panel {
+  overflow: hidden;
 }
 
-.dot.bad {
-  background: var(--color-bad);
-}
+@media (max-width: 1080px) {
+  .layout {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
 
-.error {
-  margin-top: 16px;
-  color: var(--color-bad);
+  .form-panel,
+  .results-panel {
+    overflow: visible;
+  }
 }
 </style>
