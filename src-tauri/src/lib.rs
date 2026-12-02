@@ -80,19 +80,19 @@ pub fn run() {
 
             app.manage(app_state);
 
-            let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(format!("WorkBuddy 专家回归测试台 v{}", env!("CARGO_PKG_VERSION")))
                 .inner_size(1440.0, 960.0)
                 .min_inner_size(1024.0, 700.0)
                 .center();
 
-            // 调试期允许外部挂 WebView2 远程调试端口（自动化验证用）
+            // 仅调试期：允许外部挂 WebView2 远程调试端口（自动化验证用）。
+            // release 里整段被裁掉，所以这里用 cfg 内重新绑定，避免出现「多余的 mut」警告。
             #[cfg(debug_assertions)]
-            if let Ok(args) = std::env::var("WB_WEBVIEW_ARGS") {
-                if !args.trim().is_empty() {
-                    builder = builder.additional_browser_args(&args);
-                }
-            }
+            let builder = match std::env::var("WB_WEBVIEW_ARGS") {
+                Ok(args) if !args.trim().is_empty() => builder.additional_browser_args(&args),
+                _ => builder,
+            };
 
             builder.build()?;
             Ok(())
