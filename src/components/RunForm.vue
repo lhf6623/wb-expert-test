@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import type { AppConfig, ExpertInfo, LoopInput, LoopState, RunTestInput } from '@/api/types'
 import { useDraft } from '@/composables/useDraft'
 import PromptChips from './PromptChips.vue'
@@ -38,12 +38,91 @@ watch(
   { immediate: true },
 )
 
-function expertLabel(item: ExpertInfo): string {
-  return item.name + (item.profession ? ' · ' + item.profession : '') + (item.version ? ' (v' + item.version + ')' : '')
+const expertField = shallowRef<HTMLElement | null>(null)
+const expertMenu = shallowRef<HTMLElement | null>(null)
+const menuOpen = shallowRef(false)
+const activeIndex = shallowRef(-1)
+
+// 专家建议列表：本地过滤，不依赖原生 datalist——原生下拉会被 4s 轮询的重新渲染打断
+const suggestions = computed(() => {
+  const query = expertInput.value.trim().toLowerCase()
+  const all = props.experts
+  if (!query) return all.slice(0, 60)
+  return all
+    .filter((item) => [item.name, item.query, item.profession, item.en].join(' ').toLowerCase().includes(query))
+    .slice(0, 60)
+})
+
+function openMenu() {
+  menuOpen.value = true
 }
+
+function closeMenu() {
+  menuOpen.value = false
+  activeIndex.value = -1
+}
+
+function chooseExpert(item: ExpertInfo) {
+  if (addExpert(item.query || item.name)) emit('saveExperts', [...selected.value])
+  closeMenu()
+}
+
+function onExpertFocus() {
+  openMenu()
+}
+
+function onExpertInput() {
+  openMenu()
+  activeIndex.value = -1
+}
+
+function onExpertKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (!menuOpen.value) return openMenu()
+    if (suggestions.value.length) activeIndex.value = (activeIndex.value + 1) % suggestions.value.length
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (!menuOpen.value) return openMenu()
+    if (suggestions.value.length) {
+      activeIndex.value = activeIndex.value <= 0 ? suggestions.value.length - 1 : activeIndex.value - 1
+    }
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const picked = suggestions.value[activeIndex.value]
+    if (menuOpen.value && picked) chooseExpert(picked)
+    else addFromInput()
+  } else if (event.key === 'Escape' && menuOpen.value) {
+    event.preventDefault()
+    closeMenu()
+  }
+}
+
+function onExpertFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (next && expertField.value?.contains(next)) return
+  closeMenu()
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!menuOpen.value) return
+  const target = event.target as Node | null
+  if (target && expertField.value?.contains(target)) return
+  closeMenu()
+}
+
+watch(activeIndex, async (index) => {
+  if (index < 0) return
+  await nextTick()
+  expertMenu.value?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
+})
+
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true))
 
 function addFromInput() {
   if (addExpert(expertInput.value)) emit('saveExperts', [...selected.value])
+  closeMenu()
 }
 
 function removeSelected(name: string) {
@@ -121,18 +200,50 @@ const hintText = computed(() => {
     <div class="field">
       <span class="field-label">专家（可添加多个，按顺序逐个测试）</span>
       <div class="expert-add">
-        <input
-          v-model="expertInput"
-          list="expert-list"
-          placeholder="输入专家名后回车添加"
-          autocomplete="off"
-          @keydown.enter.prevent="addFromInput"
-        />
+        <div ref="expertField" class="expert-input-wrap" @focusout="onExpertFocusOut">
+          <input
+            v-model="expertInput"
+            type="text"
+            placeholder="输入专家名后回车添加"
+            autocomplete="off"
+            role="combobox"
+            aria-controls="expert-suggestions"
+            aria-autocomplete="list"
+            :aria-expanded="menuOpen"
+            :aria-activedescendant="activeIndex >= 0 ? 'expert-opt-' + activeIndex : undefined"
+            @focus="onExpertFocus"
+            @click="openMenu"
+            @input="onExpertInput"
+            @keydown="onExpertKeydown"
+          />
+          <div v-if="menuOpen" id="expert-suggestions" ref="expertMenu" class="expert-menu" role="listbox">
+            <template v-if="suggestions.length">
+              <button
+                v-for="(item, index) in suggestions"
+                :id="'expert-opt-' + index"
+                :key="item.key"
+                type="button"
+                class="expert-option"
+                :class="{ active: index === activeIndex }"
+                :data-active="index === activeIndex ? 'true' : undefined"
+                role="option"
+                :aria-selected="index === activeIndex"
+                @mousedown.prevent
+                @mouseenter="activeIndex = index"
+                @click="chooseExpert(item)"
+              >
+                <span class="opt-name">{{ item.name }}</span>
+                <span class="opt-meta">
+                  <span v-if="item.profession">{{ item.profession }}</span>
+                  <span v-if="item.version">v{{ item.version }}</span>
+                </span>
+              </button>
+            </template>
+            <div v-else class="expert-menu-empty">没有匹配的专家</div>
+          </div>
+        </div>
         <button class="btn small" type="button" @click="addFromInput">添加</button>
       </div>
-      <datalist id="expert-list">
-        <option v-for="item in experts" :key="item.key" :value="item.query || item.name" :label="expertLabel(item)" />
-      </datalist>
 
       <div v-if="selected.length" class="expert-chips">
         <span v-for="(name, index) in selected" :key="name" class="expert-chip">
@@ -214,9 +325,75 @@ const hintText = computed(() => {
   align-items: stretch;
 }
 
-.expert-add input {
+.expert-input-wrap {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.expert-input-wrap input {
+  width: 100%;
+}
+
+.expert-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(16, 24, 40, 0.14);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.expert-option {
+  appearance: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  padding: 7px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.expert-option.active,
+.expert-option:hover {
+  background: var(--brand-weak);
+}
+
+.expert-option .opt-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expert-option .opt-meta {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.expert-menu-empty {
+  padding: 8px 9px;
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 .expert-chips {
@@ -317,5 +494,11 @@ const hintText = computed(() => {
 .hint {
   font-size: 12px;
   color: var(--text-3);
+}
+
+@media (prefers-color-scheme: dark) {
+  .expert-menu {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
 }
 </style>
