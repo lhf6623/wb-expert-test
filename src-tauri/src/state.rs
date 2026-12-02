@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use crate::auto_loop::LoopInner;
 use crate::models::{ProbeInfo, Run};
 
 pub struct ExeCache {
@@ -27,6 +28,7 @@ pub struct AppState {
     pub probe_cache: Mutex<Option<ProbeCache>>,
     pub busy: AtomicBool,
     pub abort: AtomicBool,
+    pub loop_state: Mutex<LoopInner>,
     pub version: String,
 }
 
@@ -44,6 +46,7 @@ impl AppState {
             probe_cache: Mutex::new(None),
             busy: AtomicBool::new(false),
             abort: AtomicBool::new(false),
+            loop_state: Mutex::new(LoopInner::default()),
             version,
         }
     }

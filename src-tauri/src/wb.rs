@@ -70,6 +70,26 @@ window.__wb = {
     const el = document.querySelector('[contenteditable="true"]');
     if (el) return el;
     return document.querySelector('textarea');
+  },
+  // 搜索结果里找专家卡片：排除「没有找到 / 无结果」这类提示文字，
+  // 否则查询词出现在提示里会被误当成卡片（会导致点进去后没有「召唤」按钮）
+  findExpert(name) {
+    const want = String(name).replace(/s+/g, ' ').trim();
+    if (!want) return null;
+    const noise = /没有找到|无结果|暂无|搜索不到|未找到/;
+    const scored = [];
+    for (const el of document.querySelectorAll('button,a,div,span,li')) {
+      if (!this.visible(el)) continue;
+      const t = (el.innerText || '').replace(/s+/g, ' ').trim();
+      if (!t || noise.test(t)) continue;
+      if (t.length > want.length + 40) continue;
+      const exact = t === want;
+      if (!exact && !t.startsWith(want)) continue;
+      scored.push({ el, exact, len: t.length });
+    }
+    if (!scored.length) return null;
+    scored.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (a.len - b.len));
+    return scored[0].el;
   }
 };
 'ok'

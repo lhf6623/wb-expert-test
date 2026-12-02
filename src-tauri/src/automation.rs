@@ -17,6 +17,11 @@ pub struct Outcome {
     pub conversation: String,
 }
 
+pub struct RunSummary {
+    pub status: String,
+    pub error: String,
+}
+
 pub struct RunFailure {
     pub step: String,
     pub message: String,
@@ -352,9 +357,7 @@ pub async fn run(
     let name = js_literal(expert);
     let found = wait_for(
         &client,
-        &format!(
-            "return !!window.__wb.findByText({name}, {{ exact: true }}) || !!window.__wb.findByText({name}, {{ exact: false }});"
-        ),
+        &format!("return !!window.__wb.findExpert({name});"),
         20000,
         "search",
     )
@@ -384,7 +387,7 @@ pub async fn run(
     let hit = eval_bool(
         &client,
         &format!(
-            "(function(){{ const el = window.__wb.findByText({name}, {{ exact: true }}) || window.__wb.findByText({name}, {{ exact: false }}); if (!el) return false; window.__wb.clickEl(el); return true; }})()"
+            "(function(){{ const el = window.__wb.findExpert({name}); if (!el) return false; window.__wb.clickEl(el); return true; }})()"
         ),
         "open-detail",
     )
@@ -578,7 +581,14 @@ pub async fn run(
 }
 
 /// 一轮测试的完整生命周期：跑自动化 + 落盘结果 + 截图 + 复位状态
-pub async fn execute(state: &AppState, run_id: &str, port: u16, expert: &str, prompt: &str, timeout_ms: u64) {
+pub async fn execute(
+    state: &AppState,
+    run_id: &str,
+    port: u16,
+    expert: &str,
+    prompt: &str,
+    timeout_ms: u64,
+) -> RunSummary {
     let started = Instant::now();
     let limit = Duration::from_millis(timeout_ms + 90_000);
     let outcome = match tokio::time::timeout(limit, run(state, run_id, port, expert, prompt, timeout_ms)).await {
@@ -591,7 +601,7 @@ pub async fn execute(state: &AppState, run_id: &str, port: u16, expert: &str, pr
     let shot = capture_screenshot(state, run_id, port).await;
     let elapsed = started.elapsed().as_millis() as i64;
 
-    match outcome {
+    let summary = match outcome {
         Ok(outcome) => {
             let answer_len = outcome.answer.chars().count();
             let conversation = outcome.conversation.clone();
@@ -613,9 +623,11 @@ pub async fn execute(state: &AppState, run_id: &str, port: u16, expert: &str, pr
                 run_id,
                 format!("完成，用时 {:.1}s，回答 {} 字", elapsed as f64 / 1000.0, answer_len),
             );
+            RunSummary { status: "done".into(), error: String::new() }
         }
         Err(failure) => {
             let hint = failure.hint.clone();
+            let message = failure.message.clone();
             store::update_run(state, run_id, |run| {
                 run.status = "error".into();
                 run.step = failure.step.clone();
@@ -629,12 +641,14 @@ pub async fn execute(state: &AppState, run_id: &str, port: u16, expert: &str, pr
                     run.shot = shot.clone();
                 }
             });
+            RunSummary { status: "error".into(), error: message }
         }
-    }
+    };
 
     let _ = store::save_runs(state);
     state.busy.store(false, std::sync::atomic::Ordering::SeqCst);
     state.abort.store(false, std::sync::atomic::Ordering::SeqCst);
+    summary
 }
 
 async fn capture_screenshot(state: &AppState, run_id: &str, port: u16) -> String {

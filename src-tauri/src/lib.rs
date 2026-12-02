@@ -1,4 +1,5 @@
 // WorkBuddy 专家回归测试台：Tauri 壳 + Rust 后端。
+pub mod auto_loop;
 pub mod automation;
 pub mod cdp;
 pub mod commands;

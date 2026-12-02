@@ -76,7 +76,7 @@ pub async fn get_state(state: State<'_, AppState>) -> Result<AppStateSnapshot, C
         config: crate::store::read_config(inner),
         runs: crate::store::snapshot_runs(inner),
         busy: inner.busy.load(Ordering::SeqCst),
-        r#loop: LoopState::default(),
+        r#loop: crate::auto_loop::snapshot(inner),
         version: inner.version.clone(),
     })
 }
@@ -222,7 +222,7 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunR
     let run_id = run.id.clone();
     tauri::async_runtime::spawn(async move {
         let app_state = handle.state::<AppState>();
-        crate::automation::execute(app_state.inner(), &run_id, port, &expert, &prompt, timeout_ms).await;
+        let _ = crate::automation::execute(app_state.inner(), &run_id, port, &expert, &prompt, timeout_ms).await;
     });
 
     Ok(RunResult { run })
@@ -252,6 +252,7 @@ pub async fn cancel(state: State<'_, AppState>) -> Result<CancelResult, CmdError
 }
 
 #[tauri::command]
-pub async fn set_loop(_state: State<'_, AppState>, _input: LoopInput) -> Result<LoopResult, CmdError> {
-    Err(CmdError::new("NOT_READY", "自动循环正在移植到 Rust"))
+pub fn set_loop(app: tauri::AppHandle, input: LoopInput) -> Result<LoopResult, CmdError> {
+    let loop_state = crate::auto_loop::apply(&app, input);
+    Ok(LoopResult { ok: true, r#loop: loop_state })
 }
