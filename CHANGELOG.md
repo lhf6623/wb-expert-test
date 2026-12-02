@@ -7,6 +7,7 @@
 - 修复：开发版启动时会弹出一个黑色控制台窗口——debug 构建原本按 console 子系统链接，现在所有构建都是 GUI 子系统；崩溃信息改为写入 `%APPDATA%\cn.wbtest.expertlab\app.log`
 - 自动循环也用 Rust 重写：立即跑一轮 → 按分钟间隔排期 → 失败 3 次自动停 → 运行中补跑；真机连跑两轮验证通过
 - 修复：搜索专家时，页面上「没有找到…」的提示文字会包含查询词，被误当成专家卡片点进去（导致「详情里没有召唤按钮」）
+- 修复：`npm run dev` 因 crate 里有两个 binary（主程序 + CDP 探针）报「无法确定要运行哪个」，Cargo.toml 加了 `default-run`
 - 清理：删除 Node 后端与全部遗留（`server.mjs`、`lib/*.mjs`、`public/`、`wbnode.exe`、`wbtest.*`、`启动测试台.cmd`、sync/fetch-node 脚本），仓库只剩 Rust + Vue
 - 界面从原生 JS 迁移到 Vue 3.5 + TypeScript + Vite（`src/`），按职责拆分：顶栏与状态徽标、提示条、发起测试、常用语句、自动循环、测试记录
 - 新增类型化 API 客户端与应用级状态层（轮询 + 动作），组件不再各自 fetch；`vue-tsc --noEmit` 零报错

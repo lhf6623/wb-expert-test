@@ -4,6 +4,9 @@ version = "0.3.1"
 description = "WorkBuddy 专家回归测试台"
 edition = "2021"
 rust-version = "1.77"
+# 除主程序外还有 src/bin/cdp_probe.rs（CDP 诊断探针）。
+# 不指定默认入口时，tauri dev 里的 cargo run 会报「无法确定要运行哪个 binary」。
+default-run = "wb-expert-lab"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
