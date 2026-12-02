@@ -21,16 +21,127 @@ pub struct Client {
     next_id: AtomicU64,
 }
 
-/// 优先主界面（renderer/index.html），其次 page / webview，最后任意可调试 target
+fn target_url(target: &Value) -> &str {
+    target.get("url").and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn query_param<'a>(url: &'a str, key: &str) -> Option<&'a str> {
+    let (_, query) = url.split_once('?')?;
+    for pair in query.split('&') {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if name == key {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn is_renderer_page(target: &Value) -> bool {
+    target.get("type").and_then(|v| v.as_str()) == Some("page")
+        && target_url(target).contains("renderer/index.html")
+}
+
+/// 主界面页面的 URL 上没有 windowKind / windowAppId，或者明确写着 main。
+fn is_main_window_url(url: &str) -> bool {
+    let kind = query_param(url, "windowKind").unwrap_or("main");
+    let app_id = query_param(url, "windowAppId").unwrap_or("main");
+    let preset = query_param(url, "windowPreset").unwrap_or("main");
+    kind == "main" && app_id == "main" && preset != "utility"
+}
+
+/// 设置页等辅助窗口和主界面共用 renderer/index.html，只能从 query 上区分。
+fn is_auxiliary_window_url(url: &str) -> bool {
+    matches!(query_param(url, "windowKind"), Some("settings") | Some("utility"))
+        || matches!(query_param(url, "windowPreset"), Some("utility"))
+}
+
+/// 优先主界面（renderer/index.html 且不是设置/utility 窗口），
+/// 其次 page / webview，最后任意可调试 target。
+///
+/// 注意：设置窗口也加载 renderer/index.html，URL 里只是多了
+/// windowKind=settings / windowPreset=utility。如果只按 URL 含 renderer/index.html
+/// 取第一个，设置窗口开着时 CDP 会连到设置页——「切到 WorkBuddy」会切错窗口，
+/// 自动化也会在设置页上找不到搜索框。
 pub fn pick_target(list: &[Value]) -> Option<&Value> {
     list.iter()
-        .find(|t| {
-            t.get("type").and_then(|v| v.as_str()) == Some("page")
-                && t.get("url").and_then(|v| v.as_str()).unwrap_or("").contains("renderer/index.html")
+        .find(|t| is_renderer_page(t) && is_main_window_url(target_url(t)))
+        .or_else(|| {
+            list.iter()
+                .find(|t| is_renderer_page(t) && !is_auxiliary_window_url(target_url(t)))
         })
+        .or_else(|| list.iter().find(|t| is_renderer_page(t)))
         .or_else(|| list.iter().find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page")))
         .or_else(|| list.iter().find(|t| t.get("type").and_then(|v| v.as_str()) == Some("webview")))
         .or_else(|| list.iter().find(|t| t.get("webSocketDebuggerUrl").is_some()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn page(id: &str, url: &str, title: &str) -> Value {
+        json!({
+            "id": id,
+            "type": "page",
+            "title": title,
+            "url": url,
+            "webSocketDebuggerUrl": format!("ws://127.0.0.1:9333/devtools/page/{id}"),
+        })
+    }
+
+    #[test]
+    fn skips_settings_window_listed_first() {
+        let settings = page(
+            "settings",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?locale=zh-CN&windowAppId=settings&windowKind=settings&windowId=window%3Asettings%3A1&windowPreset=utility&windowControls=close%2Cmaximize",
+            "WorkBuddy",
+        );
+        let main = page(
+            "main",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?locale=zh-CN&wbSeedToken=abc",
+            "WorkBuddy",
+        );
+        let list = vec![settings, main];
+        assert_eq!(pick_target(&list).unwrap()["id"], "main");
+    }
+
+    #[test]
+    fn accepts_explicit_main_window_kind() {
+        let main = page(
+            "main",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?windowKind=main&windowAppId=main",
+            "WorkBuddy",
+        );
+        let settings = page(
+            "settings",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?windowKind=settings&windowPreset=utility",
+            "WorkBuddy",
+        );
+        let list = vec![settings, main];
+        assert_eq!(pick_target(&list).unwrap()["id"], "main");
+    }
+
+    #[test]
+    fn falls_back_when_only_auxiliary_page_exists() {
+        let settings = page(
+            "settings",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?windowKind=settings&windowPreset=utility",
+            "WorkBuddy",
+        );
+        assert_eq!(pick_target(&[settings]).unwrap()["id"], "settings");
+    }
+
+    #[test]
+    fn ignores_non_renderer_page_when_main_exists() {
+        let blank = page("blank", "data:text/html,hi", "data:text/html,hi");
+        let main = page(
+            "main",
+            "file:///C:/Program%20Files/WorkBuddy/resources/app.asar/renderer/index.html?locale=zh-CN",
+            "WorkBuddy",
+        );
+        assert_eq!(pick_target(&[blank, main]).unwrap()["id"], "main");
+    }
 }
 
 /// 探测调试端口是否可用，返回页面标题

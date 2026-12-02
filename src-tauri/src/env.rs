@@ -219,13 +219,173 @@ fn workbuddy_pids() -> Vec<u32> {
         .collect()
 }
 
+/// 主界面页面报告的内容区尺寸（DIP）。
+///
+/// WorkBuddy 的主窗口、office 窗口、设置窗口标题和类名都可能一样，只看窗口
+/// 属性分不出来；主界面页面里的 innerWidth/innerHeight 对应窗口客户区，
+/// 和 GetClientRect + GetDpiForWindow 算出的 DIP 尺寸能精确对上。
+#[derive(Clone, Copy, Debug)]
+pub struct WindowSizeHint {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// 上一次确认过的主窗口句柄。
+///
+/// 没有 CDP 尺寸提示时（WorkBuddy 没开调试端口），主窗口收进托盘后和隐藏的
+/// office 窗口在标题、类名、样式、可见性上完全一样，只能靠上次的选择兜底。
+#[cfg(windows)]
+static LAST_MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+pub async fn window_hint(client: &crate::cdp::Client) -> Option<WindowSizeHint> {
+    let value = client.evaluate("({ w: innerWidth, h: innerHeight })").await.ok()?;
+    let width = value.get("w")?.as_f64()?;
+    let height = value.get("h")?.as_f64()?;
+    if width < 1.0 || height < 1.0 {
+        return None;
+    }
+    Some(WindowSizeHint { width, height })
+}
+
+/// 一个顶层窗口候选。
+///
+/// WorkBuddy 的设置页等辅助窗口和主窗口全都很像：同一个进程、类名都是
+/// `Chrome_WidgetWin_1`、标题都是 `WorkBuddy`。所以不能「第一个标题命中就收工」
+/// ——设置窗口开着时它往往在 z-order 最上面，会先把设置窗口当成主窗口。
+///
+/// 排序：CDP 内容区尺寸匹配 > 标题带 WorkBuddy > Electron 主窗口类名 >
+/// 有最小化按钮 > 可见 > 面积更大。设置页按 windowControls=close,maximize
+/// 创建，没有 WS_MINIMIZEBOX，这条能把主窗口和它区分开；主窗口收进托盘时
+/// 和隐藏的空白 office 窗口属性完全一样，所以还留了上次选中窗口的缓存。
+#[cfg(windows)]
+#[derive(Clone)]
+struct WindowCandidate {
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    title: String,
+    title_match: bool,
+    is_widget: bool,
+    min_box: bool,
+    visible: bool,
+    /// 内容区尺寸和主界面页面的 innerWidth/innerHeight 对上了
+    hint_match: bool,
+    area: i64,
+}
+
+#[cfg(windows)]
+impl WindowCandidate {
+    fn rank(&self) -> (bool, bool, bool, bool, bool, i64) {
+        (
+            self.hint_match,
+            self.title_match,
+            self.is_widget,
+            self.min_box,
+            self.visible,
+            self.area,
+        )
+    }
+}
+
 #[cfg(windows)]
 struct WindowSearch {
     pids: Vec<u32>,
-    /// 标题里带 WorkBuddy 的窗口（最可信）
-    found: Option<windows_sys::Win32::Foundation::HWND>,
-    /// 只是「有标题」的兜底候选
-    fallback: Option<windows_sys::Win32::Foundation::HWND>,
+    /// 主界面页面报告的内容区尺寸，用来精确锁定主窗口（拿不到时退回结构特征）
+    hint: Option<WindowSizeHint>,
+    /// 上次确认的主窗口句柄；枚举时单独留一份，避免它没排进 best 就被丢掉
+    cached_hwnd: isize,
+    cached: Option<WindowCandidate>,
+    /// 正常的、有标题的候选
+    best: Option<WindowCandidate>,
+    /// 标题暂时为空的兜底（窗口刚创建、标题还没写上去）
+    blank: Option<WindowCandidate>,
+}
+
+#[cfg(windows)]
+fn read_window_text(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+
+    let mut buffer = [0u16; 256];
+    let len = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    if len <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buffer[..len as usize])
+    }
+}
+
+#[cfg(windows)]
+fn read_window_class(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let mut buffer = [0u16; 256];
+    let len = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    if len <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buffer[..len as usize])
+    }
+}
+
+/// 窗口「还原后」的面积：最小化 / 收到托盘时 GetWindowRect 不可靠，
+/// GetWindowPlacement 的 rcNormalPosition 才是用户看到的那个尺寸。
+#[cfg(windows)]
+fn window_normal_area(hwnd: windows_sys::Win32::Foundation::HWND) -> i64 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, GetWindowRect, WINDOWPLACEMENT,
+    };
+
+    let mut placement =
+        WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) } != 0 {
+        let rect = placement.rcNormalPosition;
+        let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
+        if area > 0 {
+            return area;
+        }
+    }
+
+    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+    if unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
+        (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64
+    } else {
+        0
+    }
+}
+
+/// 客户区尺寸的两种解释：
+/// - raw：本进程 DPI-unaware 时，Windows 已经把尺寸虚拟化成 96 DPI 逻辑像素；
+/// - dip：本进程 DPI-aware 时，客户区是物理像素，再按窗口 DPI 除回 DIP。
+///
+/// 主界面页面的 innerWidth/innerHeight 是 DIP，两种都拿来比一次，
+/// 就不用关心本进程的 DPI 感知模式。
+#[cfg(windows)]
+fn client_size_matches(hwnd: windows_sys::Win32::Foundation::HWND, hint: WindowSizeHint) -> bool {
+    let Some((raw, dip)) = window_client_sizes(hwnd) else {
+        return false;
+    };
+    let matches = |size: (f64, f64)| {
+        (size.0 - hint.width).abs() <= 2.0 && (size.1 - hint.height).abs() <= 2.0
+    };
+    matches(raw) || matches(dip)
+}
+
+#[cfg(windows)]
+fn window_client_sizes(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Option<((f64, f64), (f64, f64))> {
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+    if unsafe { GetClientRect(hwnd, &mut rect) } == 0 {
+        return None;
+    }
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 {
+        return None;
+    }
+    let scale = dpi as f64 / 96.0;
+    let raw = ((rect.right - rect.left) as f64, (rect.bottom - rect.top) as f64);
+    Some((raw, (raw.0 / scale, raw.1 / scale)))
 }
 
 #[cfg(windows)]
@@ -234,7 +394,8 @@ unsafe extern "system" fn enum_window_proc(
     lparam: windows_sys::Win32::Foundation::LPARAM,
 ) -> windows_sys::core::BOOL {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowTextW, GetWindowThreadProcessId,
+        GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GWL_STYLE,
+        WS_EX_TOOLWINDOW, WS_MINIMIZEBOX,
     };
 
     let search = &mut *(lparam as *mut WindowSearch);
@@ -244,19 +405,74 @@ unsafe extern "system" fn enum_window_proc(
         return 1;
     }
 
-    let mut buffer = [0u16; 256];
-    let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
-    if len <= 0 {
+    let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    if ex_style & WS_EX_TOOLWINDOW != 0 {
         return 1;
     }
-    let title = String::from_utf16_lossy(&buffer[..len as usize]);
 
-    if title.contains("WorkBuddy") {
-        search.found = Some(hwnd);
-        return 0; // 找到主窗口就停
+    let class = read_window_class(hwnd);
+    let title = read_window_text(hwnd);
+    // 输入法 / 输入法 UI 不是应用窗口
+    if class == "IME" || class == "MSCTFIME UI" {
+        return 1;
     }
-    if search.fallback.is_none() {
-        search.fallback = Some(hwnd);
+    let lower = title.to_ascii_lowercase();
+    if lower.contains("devtools") || title.contains("开发者工具") {
+        return 1;
+    }
+
+    let area = window_normal_area(hwnd);
+    if area <= 0 {
+        return 1;
+    }
+    let is_widget = class == "Chrome_WidgetWin_1";
+    let min_box = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_MINIMIZEBOX != 0;
+    let visible = IsWindowVisible(hwnd) != 0;
+    let hint_match = search
+        .hint
+        .map_or(false, |hint| client_size_matches(hwnd, hint));
+
+    if title.is_empty() {
+        if is_widget {
+            let candidate = WindowCandidate {
+                hwnd,
+                title,
+                title_match: false,
+                is_widget,
+                min_box,
+                visible,
+                hint_match,
+                area,
+            };
+            if search.cached_hwnd != 0 && hwnd as isize == search.cached_hwnd {
+                search.cached = Some(candidate.clone());
+            }
+            if search.blank.as_ref().map_or(true, |blank| candidate.area > blank.area) {
+                search.blank = Some(candidate);
+            }
+        }
+        return 1;
+    }
+
+    let title_match = lower.contains("workbuddy");
+    if !title_match && !is_widget {
+        return 1;
+    }
+    let candidate = WindowCandidate {
+        hwnd,
+        title,
+        title_match,
+        is_widget,
+        min_box,
+        visible,
+        hint_match,
+        area,
+    };
+    if search.cached_hwnd != 0 && hwnd as isize == search.cached_hwnd {
+        search.cached = Some(candidate.clone());
+    }
+    if search.best.as_ref().map_or(true, |best| candidate.rank() > best.rank()) {
+        search.best = Some(candidate);
     }
     1
 }
@@ -264,7 +480,7 @@ unsafe extern "system" fn enum_window_proc(
 /// 把 WorkBuddy 窗口还原并切到前台。CDP 的 Page.bringToFront 只激活渲染页，
 /// 在 Electron 上不会触发 Windows 的前台切换，所以这里直接调 Win32。
 #[cfg(windows)]
-pub fn focus_workbuddy() -> Result<(), CmdError> {
+pub fn focus_workbuddy(hint: Option<WindowSizeHint>) -> Result<(), CmdError> {
     use windows_sys::Win32::Foundation::LPARAM;
     use windows_sys::Win32::System::Threading::AttachThreadInput;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -277,14 +493,43 @@ pub fn focus_workbuddy() -> Result<(), CmdError> {
         return Err(CmdError::new("NOT_RUNNING", "WorkBuddy 没在运行"));
     }
 
-    let mut search = WindowSearch { pids, found: None, fallback: None };
+    let cached = LAST_MAIN_HWND.load(std::sync::atomic::Ordering::Relaxed);
+    let mut search = WindowSearch {
+        pids,
+        hint,
+        cached_hwnd: cached,
+        cached: None,
+        best: None,
+        blank: None,
+    };
     unsafe {
         EnumWindows(Some(enum_window_proc), &mut search as *mut WindowSearch as LPARAM);
     }
-    let Some(hwnd) = search.found.or(search.fallback) else {
+
+    // 能用尺寸提示匹配到窗口时以它为准；没有提示、或提示没匹配上（例如主窗口
+    // 最小化后客户区变成 0）时，优先沿用上次确认过的主窗口。
+    let hint_matched = search.best.as_ref().map_or(false, |c| c.hint_match);
+    let chosen = if hint.is_none() || !hint_matched {
+        search.cached.or(search.best).or(search.blank)
+    } else {
+        search.best.or(search.blank)
+    };
+    let Some(chosen) = chosen else {
         crate::append_log("[focus] 没有找到 WorkBuddy 窗口（可能已被销毁）");
         return Err(CmdError::new("NO_WINDOW", "没找到 WorkBuddy 主窗口"));
     };
+    let hwnd = chosen.hwnd;
+    LAST_MAIN_HWND.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
+    crate::append_log(&format!(
+        "[focus] 选中 hwnd={hwnd:p} title={:?} hint={hint:?} hint_match={} title_match={} widget={} minbox={} visible={} area={}",
+        chosen.title,
+        chosen.hint_match,
+        chosen.title_match,
+        chosen.is_widget,
+        chosen.min_box,
+        chosen.visible,
+        chosen.area
+    ));
 
     unsafe {
         // 关窗到托盘时窗口只是隐藏了：先 SW_SHOW 叫出来，再处理最小化
@@ -320,8 +565,66 @@ pub fn focus_workbuddy() -> Result<(), CmdError> {
     Ok(())
 }
 
+/// 允许 WorkBuddy 进程把窗口切到前台。
+///
+/// 用户点「切到 WorkBuddy」时，测试台窗口是前台进程；Windows 的前台锁允许
+/// 前台进程把这份权限转交给 WorkBuddy，之后 CDP 的 Page.bringToFront
+/// 才能真正把对应窗口激活，而不是只激活渲染页。
+#[cfg(windows)]
+pub fn allow_workbuddy_foreground() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+
+    for pid in workbuddy_pids() {
+        unsafe {
+            AllowSetForegroundWindow(pid);
+        }
+    }
+}
+
 #[cfg(not(windows))]
-pub fn focus_workbuddy() -> Result<(), CmdError> {
+pub fn allow_workbuddy_foreground() {}
+
+/// 在 Page.bringToFront 之后，把当前前台窗口认成主窗口。
+///
+/// 只有在有主界面尺寸提示、前台窗口属于 WorkBuddy、且客户区尺寸和主界面页面
+/// 完全对得上时才采纳——避免把设置页当成主窗口。采纳后写入缓存，后续最小化/
+/// 托盘恢复直接用这个精确句柄，不再依赖尺寸排序。
+#[cfg(windows)]
+pub fn adopt_foreground_main(hint: Option<WindowSizeHint>) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+    let Some(hint) = hint else {
+        return false;
+    };
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut pid: u32 = 0;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+    }
+    if !workbuddy_pids().contains(&pid) {
+        return false;
+    }
+    if read_window_class(hwnd) != "Chrome_WidgetWin_1" {
+        return false;
+    }
+    if !client_size_matches(hwnd, hint) {
+        return false;
+    }
+    LAST_MAIN_HWND.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
+    crate::append_log(&format!("[focus] 从前台采纳主窗口 hwnd={hwnd:p}"));
+    true
+}
+
+#[cfg(not(windows))]
+pub fn adopt_foreground_main(_hint: Option<WindowSizeHint>) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn focus_workbuddy(_hint: Option<WindowSizeHint>) -> Result<(), CmdError> {
     Err(CmdError::new("UNSUPPORTED", "当前平台不支持窗口激活"))
 }
 
@@ -379,4 +682,53 @@ pub async fn restart(state: &AppState) -> Result<(bool, u16, u32), CmdError> {
     let pid = launch_workbuddy(&exe, port)?;
     let ok = wait_port(port, Duration::from_secs(LAUNCH_WAIT_SECS)).await;
     Ok((ok, port, pid))
+}
+
+#[cfg(all(test, windows))]
+mod window_tests {
+    use super::WindowCandidate;
+
+    fn candidate(min_box: bool, visible: bool, hint_match: bool, area: i64) -> WindowCandidate {
+        WindowCandidate {
+            hwnd: std::ptr::null_mut(),
+            title: "WorkBuddy".into(),
+            title_match: true,
+            is_widget: true,
+            min_box,
+            visible,
+            hint_match,
+            area,
+        }
+    }
+
+    #[test]
+    fn main_window_with_minimize_box_beats_larger_settings_window() {
+        // 主窗口有最小化按钮；设置页按 close,maximize 创建，没有。
+        let main = candidate(true, true, false, 1_000_000);
+        let settings = candidate(false, true, false, 1_500_000);
+        assert!(main.rank() > settings.rank());
+    }
+
+    #[test]
+    fn area_breaks_tie_when_signals_match() {
+        let main = candidate(true, true, false, 1_000_000);
+        let other = candidate(true, true, false, 1_200_000);
+        assert!(other.rank() > main.rank());
+    }
+
+    #[test]
+    fn visible_main_beats_larger_hidden_office_window() {
+        // 没有 CDP 尺寸提示时：可见的主窗口优先于更大的隐藏 office 窗口。
+        let main = candidate(true, true, false, 1_000_000);
+        let hidden_office = candidate(true, false, false, 1_500_000);
+        assert!(main.rank() > hidden_office.rank());
+    }
+
+    #[test]
+    fn hint_locks_hidden_main_window() {
+        // 有 CDP 尺寸提示时：即使主窗口隐藏、且比隐藏 office 窗口小，也能锁住。
+        let main = candidate(true, false, true, 1_000_000);
+        let hidden_office = candidate(true, false, false, 1_500_000);
+        assert!(main.rank() > hidden_office.rank());
+    }
 }

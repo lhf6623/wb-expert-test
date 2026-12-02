@@ -188,14 +188,48 @@ pub async fn pick_exe(state: State<'_, AppState>) -> Result<PickResult, CmdError
 #[tauri::command]
 pub async fn reveal(state: State<'_, AppState>) -> Result<OkResult, CmdError> {
     let inner = state.inner();
+    let port = cdp_port(inner);
 
-    // 1) 原生窗口激活：不依赖调试端口，最小化也能还原
-    let native_ok = crate::env::focus_workbuddy().is_ok();
+    // 先连 CDP 拿主界面页面的内容区尺寸：WorkBuddy 多个窗口标题、类名都一样，
+    // 这个尺寸配合 GetClientRect 才能把主窗口从里面精确锁出来。
+    // 端口没开就拿不到提示，退回窗口结构特征排序。
+    let client = crate::cdp::Client::connect(port).await.ok();
+    // 尺寸提示只是「更准」，不能因为它让切窗口变慢：最多等 1.5 秒，
+    // 超时就退回窗口结构特征排序。
+    let hint = match &client {
+        Some(client) => tokio::time::timeout(
+            std::time::Duration::from_millis(1500),
+            crate::env::window_hint(client),
+        )
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
 
-    // 2) CDP 兜底：把渲染页也激活（端口没开就忽略）
+    // 先让精确的主界面页面自己把窗口切到前台：Page.bringToFront 只作用于
+    // 我们选中的那个 target，不靠窗口尺寸猜。用户点按钮时测试台在前台，
+    // 先把前台权限转交给 WorkBuddy，避免被 Windows 前台锁拦下。
+    let mut native_ok = false;
     let mut cdp_ok = false;
-    if let Ok(client) = crate::cdp::Client::connect(cdp_port(inner)).await {
-        cdp_ok = client.bring_to_front().await.is_ok();
+    if let Some(client) = &client {
+        crate::env::allow_workbuddy_foreground();
+        if client.bring_to_front().await.is_ok() {
+            cdp_ok = true;
+            native_ok = crate::env::adopt_foreground_main(hint);
+        }
+    }
+
+    // 页面没变成前台（最小化 / 收进托盘 / 前台锁没放行）时，再走原生激活：
+    // 有缓存句柄就用缓存，没有才退回尺寸提示排序。
+    if !native_ok {
+        native_ok = crate::env::focus_workbuddy(hint).is_ok();
+        if let Some(client) = &client {
+            if client.bring_to_front().await.is_ok() {
+                cdp_ok = true;
+            }
+            let _ = crate::env::adopt_foreground_main(hint);
+        }
     }
 
     if native_ok || cdp_ok {
