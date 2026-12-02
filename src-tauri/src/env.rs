@@ -222,7 +222,10 @@ fn workbuddy_pids() -> Vec<u32> {
 #[cfg(windows)]
 struct WindowSearch {
     pids: Vec<u32>,
+    /// 标题里带 WorkBuddy 的窗口（最可信）
     found: Option<windows_sys::Win32::Foundation::HWND>,
+    /// 只是「有标题」的兜底候选
+    fallback: Option<windows_sys::Win32::Foundation::HWND>,
 }
 
 #[cfg(windows)]
@@ -231,23 +234,31 @@ unsafe extern "system" fn enum_window_proc(
     lparam: windows_sys::Win32::Foundation::LPARAM,
 ) -> windows_sys::core::BOOL {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
+        GetWindowTextW, GetWindowThreadProcessId,
     };
 
     let search = &mut *(lparam as *mut WindowSearch);
-    if IsWindowVisible(hwnd) == 0 {
-        return 1;
-    }
     let mut pid: u32 = 0;
     GetWindowThreadProcessId(hwnd, &mut pid);
     if !search.pids.contains(&pid) {
         return 1;
     }
-    if GetWindowTextLengthW(hwnd) == 0 {
+
+    let mut buffer = [0u16; 256];
+    let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
+    if len <= 0 {
         return 1;
     }
-    search.found = Some(hwnd);
-    0 // 找到就停
+    let title = String::from_utf16_lossy(&buffer[..len as usize]);
+
+    if title.contains("WorkBuddy") {
+        search.found = Some(hwnd);
+        return 0; // 找到主窗口就停
+    }
+    if search.fallback.is_none() {
+        search.fallback = Some(hwnd);
+    }
+    1
 }
 
 /// 把 WorkBuddy 窗口还原并切到前台。CDP 的 Page.bringToFront 只激活渲染页，
@@ -258,7 +269,7 @@ pub fn focus_workbuddy() -> Result<(), CmdError> {
     use windows_sys::Win32::System::Threading::AttachThreadInput;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
-        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+        IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
 
     let pids = workbuddy_pids();
@@ -266,20 +277,22 @@ pub fn focus_workbuddy() -> Result<(), CmdError> {
         return Err(CmdError::new("NOT_RUNNING", "WorkBuddy 没在运行"));
     }
 
-    let mut search = WindowSearch { pids, found: None };
+    let mut search = WindowSearch { pids, found: None, fallback: None };
     unsafe {
         EnumWindows(Some(enum_window_proc), &mut search as *mut WindowSearch as LPARAM);
     }
-    let Some(hwnd) = search.found else {
-        crate::append_log("[focus] 没有找到可见窗口");
+    let Some(hwnd) = search.found.or(search.fallback) else {
+        crate::append_log("[focus] 没有找到 WorkBuddy 窗口（可能已被销毁）");
         return Err(CmdError::new("NO_WINDOW", "没找到 WorkBuddy 主窗口"));
     };
 
     unsafe {
+        // 关窗到托盘时窗口只是隐藏了：先 SW_SHOW 叫出来，再处理最小化
+        if IsWindowVisible(hwnd) == 0 {
+            ShowWindow(hwnd, SW_SHOW);
+        }
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
-        } else {
-            ShowWindow(hwnd, SW_SHOW);
         }
 
         // Windows 的前台锁：调用方不是前台进程时 SetForegroundWindow 可能只闪一下任务栏。
