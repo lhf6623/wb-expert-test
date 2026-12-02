@@ -1,6 +1,6 @@
 [package]
 name = "wb-expert-lab"
-version = "0.4.0"
+version = "0.5.0"
 description = "WorkBuddy 专家回归测试台"
 edition = "2021"
 rust-version = "1.77"
