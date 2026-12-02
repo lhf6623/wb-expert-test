@@ -27,7 +27,7 @@ const EMPTY_ENV: EnvInfo = {
   installed: false,
 }
 
-const EMPTY_CONFIG: AppConfig = { expert: '', prompts: [], workbuddyExe: '' }
+const EMPTY_CONFIG: AppConfig = { expert: '', experts: [], prompts: [], workbuddyExe: '' }
 
 const EMPTY_LOOP: LoopState = {
   enabled: false,
@@ -105,7 +105,7 @@ function createAppState() {
 
   async function runTest(input: RunTestInput) {
     await api.runTest(input)
-    await api.saveConfig({ expert: input.expert }).catch(() => {})
+    await api.saveConfig({ experts: input.experts }).catch(() => {})
     await refresh()
   }
 
@@ -128,10 +128,10 @@ function createAppState() {
     await refresh()
   }
 
-  async function saveExpert(expert: string) {
-    await api.saveConfig({ expert })
+  async function saveExperts(experts: string[]) {
+    await api.saveConfig({ experts })
     const current = snapshot.value
-    if (current) snapshot.value = { ...current, config: { ...current.config, expert } }
+    if (current) snapshot.value = { ...current, config: { ...current.config, experts } }
     await refresh()
   }
 
@@ -190,7 +190,7 @@ function createAppState() {
     cancel,
     removeRun,
     savePrompts,
-    saveExpert,
+    saveExperts,
     setLoop,
     restartWorkBuddy,
     reveal,

@@ -18,10 +18,15 @@ pub fn default_config() -> AppConfig {
 }
 
 pub fn read_config(state: &AppState) -> AppConfig {
-    fs::read_to_string(&state.config_path)
+    let mut config = fs::read_to_string(&state.config_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<AppConfig>(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // 旧配置只有单个 expert：迁移成列表，后面所有逻辑都按列表处理
+    if config.experts.is_empty() && !config.expert.trim().is_empty() {
+        config.experts = vec![config.expert.trim().to_string()];
+    }
+    config
 }
 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), CmdError> {

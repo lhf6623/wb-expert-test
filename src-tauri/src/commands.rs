@@ -188,19 +188,20 @@ pub async fn restart_workbuddy(state: State<'_, AppState>) -> Result<RestartResu
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RunResult {
-    pub run: crate::models::Run,
+pub struct RunBatchResult {
+    pub batch_id: String,
+    pub total: u32,
 }
 
 #[tauri::command]
-pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunResult, CmdError> {
+pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunBatchResult, CmdError> {
+    let experts = input.expert_list();
     let prompt = input.prompt.trim().to_string();
-    let expert = input.expert.trim().to_string();
+    if experts.is_empty() {
+        return Err(CmdError::new("BAD_ARGS", "请先添加至少一个专家"));
+    }
     if prompt.is_empty() {
         return Err(CmdError::new("BAD_ARGS", "测试语句为空"));
-    }
-    if expert.is_empty() {
-        return Err(CmdError::new("BAD_ARGS", "专家名为空"));
     }
 
     let state = app.state::<AppState>();
@@ -211,21 +212,27 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunR
     let port = if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port };
     let timeout_ms = if config.timeout_sec == 0 { 300_000 } else { config.timeout_sec * 1000 };
 
-    let run = crate::automation::new_run(&expert, &prompt);
-    if let Ok(mut runs) = inner.runs.lock() {
-        runs.insert(0, run.clone());
-    }
-    crate::store::save_runs(inner)?;
+    let batch_id = crate::automation::new_run_id();
+    let total = experts.len() as u32;
     inner.abort.store(false, Ordering::SeqCst);
 
     let handle = app.clone();
-    let run_id = run.id.clone();
+    let batch = batch_id.clone();
+    let names = experts.clone();
+    let prompt_for_task = prompt.clone();
     tauri::async_runtime::spawn(async move {
         let app_state = handle.state::<AppState>();
-        let _ = crate::automation::execute(app_state.inner(), &run_id, port, &expert, &prompt, timeout_ms).await;
+        let state_inner = app_state.inner();
+        let summary =
+            crate::automation::execute_batch(state_inner, &names, &prompt_for_task, port, timeout_ms, &batch).await;
+        // 整批结束才释放 busy / 取消标记
+        state_inner.busy.store(false, Ordering::SeqCst);
+        state_inner.abort.store(false, Ordering::SeqCst);
+        let _ = crate::store::save_runs(state_inner);
+        let _ = summary;
     });
 
-    Ok(RunResult { run })
+    Ok(RunBatchResult { batch_id, total })
 }
 
 #[tauri::command]

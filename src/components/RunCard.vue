@@ -41,6 +41,7 @@ const shotUrl = computed(() =>
     <div class="run-head">
       <div class="run-title">{{ run.expert }}</div>
       <span class="badge" :class="badge.cls">{{ badge.text }}</span>
+      <span v-if="run.batchTotal" class="batch">批次 {{ run.batchIndex }}/{{ run.batchTotal }}</span>
       <div class="run-meta">
         <span>{{ formatTime(run.startedAt) }}</span>
         <template v-if="duration">
@@ -111,6 +112,15 @@ const shotUrl = computed(() =>
 .run-title {
   font-weight: 600;
   font-size: 13px;
+}
+
+.batch {
+  font-size: 11px;
+  color: var(--text-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
 }
 
 .run-meta {

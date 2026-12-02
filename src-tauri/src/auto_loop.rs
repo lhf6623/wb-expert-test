@@ -1,9 +1,10 @@
-// 自动循环：按间隔触发测试，失败保护，运行中补跑（对应原 server.mjs 的 LOOP 逻辑）。
+// 自动循环：每一轮把配置的所有专家串行跑一遍，整批结束后再等间隔进入下一轮。
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
+use crate::automation::BatchSummary;
 use crate::models::{LoopInput, LoopState};
 use crate::state::AppState;
 use crate::store;
@@ -11,7 +12,7 @@ use crate::store;
 pub struct LoopInner {
     pub enabled: bool,
     pub interval_sec: u64,
-    pub expert: String,
+    pub experts: Vec<String>,
     pub prompt: String,
     pub count: u32,
     pub failures: u32,
@@ -28,7 +29,7 @@ impl Default for LoopInner {
         Self {
             enabled: false,
             interval_sec: 300,
-            expert: String::new(),
+            experts: Vec::new(),
             prompt: String::new(),
             count: 0,
             failures: 0,
@@ -58,7 +59,7 @@ pub fn snapshot(state: &AppState) -> LoopState {
     }
 }
 
-/// 前端改间隔 / 开关时调用
+/// 前端改间隔 / 开关 / 专家列表时调用
 pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
     let state = app.state::<AppState>();
     let was_enabled = {
@@ -71,8 +72,9 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
         if input.interval_min > 0 {
             inner.interval_sec = std::cmp::max(60, input.interval_min * 60);
         }
-        if !input.expert.trim().is_empty() {
-            inner.expert = input.expert.trim().to_string();
+        let names = input.expert_list();
+        if !names.is_empty() {
+            inner.experts = names;
         }
         if !input.prompt.trim().is_empty() {
             inner.prompt = input.prompt.clone();
@@ -89,7 +91,8 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
             inner.count = 0;
             inner.failures = 0;
             inner.next_run_at = 0;
-            inner.note = format!("每 {} 分钟跑一轮", std::cmp::max(1, inner.interval_sec / 60));
+            let mins = std::cmp::max(1, inner.interval_sec / 60);
+            inner.note = format!("每 {mins} 分钟跑一轮（每轮 {} 个专家）", std::cmp::max(1, inner.experts.len()));
             inner.token += 1;
         } else {
             inner.token += 1;
@@ -110,7 +113,7 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
     snapshot(&state)
 }
 
-/// 排下一轮：delay 为空时用配置的间隔
+/// 排下一轮（整批结束后才会调用）
 pub fn schedule_next(app: &AppHandle, delay: Option<Duration>) {
     let state = app.state::<AppState>();
     let (token, wait) = {
@@ -141,7 +144,8 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
 
-        let (prompt, expert) = {
+        // 1) 开关 / 是否正忙
+        {
             let Ok(mut inner) = state.loop_state.lock() else { return };
             if !inner.enabled {
                 return;
@@ -151,19 +155,29 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
                 inner.note = "正在跑，等这次结束自动补一轮".into();
                 return;
             }
+        }
+
+        // 2) 本轮的专家与语句
+        let (prompt, experts) = {
+            let Ok(inner) = state.loop_state.lock() else { return };
             let prompt = inner.prompt.trim().to_string();
-            let expert = inner.expert.trim().to_string();
-            if prompt.is_empty() {
-                inner.note = "没有测试语句，自动循环暂停".into();
-                return;
+            let mut experts = inner.experts.clone();
+            if experts.is_empty() {
+                experts = store::read_config(&state).experts;
             }
-            inner.pending = false;
-            inner.count += 1;
-            inner.last_trigger_at = store::now_ms();
-            inner.next_run_at = 0;
-            inner.note = format!("第 {} 轮（{}）", inner.count, reason);
-            (prompt, expert)
+            (prompt, experts)
         };
+
+        if prompt.is_empty() || experts.is_empty() {
+            if let Ok(mut inner) = state.loop_state.lock() {
+                inner.note = if experts.is_empty() {
+                    "没有可测试的专家，自动循环暂停".into()
+                } else {
+                    "没有测试语句，自动循环暂停".into()
+                };
+            }
+            return;
+        }
 
         if let Err(error) = crate::automation::ensure_busy(&state) {
             if let Ok(mut inner) = state.loop_state.lock() {
@@ -176,52 +190,68 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
         let config = store::read_config(&state);
         let port = if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port };
         let timeout_ms = if config.timeout_sec == 0 { 300_000 } else { config.timeout_sec * 1000 };
+        let total = experts.len() as u32;
+        let batch_id = crate::automation::new_run_id();
 
-        let run = {
-            let mut run = crate::automation::new_run(&expert, &prompt);
-            run.auto = reason.to_string();
-            run
-        };
-        if let Ok(mut runs) = state.runs.lock() {
-            runs.insert(0, run.clone());
+        {
+            let Ok(mut inner) = state.loop_state.lock() else { return };
+            inner.pending = false;
+            inner.count += 1;
+            inner.last_trigger_at = store::now_ms();
+            inner.next_run_at = 0;
+            inner.note = format!("第 {} 轮（{} 个专家，{}）", inner.count, total, reason);
         }
-        let _ = store::save_runs(&state);
+
         state.abort.store(false, Ordering::SeqCst);
 
-        let run_id = run.id.clone();
         let handle = app.clone();
+        let names = experts.clone();
+        let prompt_for_task = prompt.clone();
+        let batch = batch_id.clone();
         tauri::async_runtime::spawn(async move {
             let app_state = handle.state::<AppState>();
             let summary =
-                crate::automation::execute(app_state.inner(), &run_id, port, &expert, &prompt, timeout_ms).await;
+                crate::automation::execute_batch(app_state.inner(), &names, &prompt_for_task, port, timeout_ms, &batch)
+                    .await;
+            app_state.inner().busy.store(false, Ordering::SeqCst);
+            app_state.inner().abort.store(false, Ordering::SeqCst);
+            let _ = store::save_runs(app_state.inner());
             on_done(&handle, summary).await;
         });
     });
 }
 
-async fn on_done(app: &AppHandle, summary: crate::automation::RunSummary) {
+async fn on_done(app: &AppHandle, summary: BatchSummary) {
     let state = app.state::<AppState>();
     let plan = {
         let Ok(mut inner) = state.loop_state.lock() else { return };
         if !inner.enabled {
             return;
         }
-        if summary.status == "error" {
-            if summary.error.contains("取消") {
-                inner.note = "已取消，自动循环继续待命".into();
-            } else {
-                inner.failures += 1;
-                if inner.failures >= 3 {
-                    inner.enabled = false;
-                    inner.pending = false;
-                    inner.next_run_at = 0;
-                    inner.note = format!("连续 3 轮失败，自动循环已停止（{}）", summary.error);
-                    return;
-                }
-                inner.note = format!("本轮失败（{}/3），稍后重试", inner.failures);
+
+        if summary.aborted {
+            inner.note = "已取消，自动循环继续待命".into();
+        } else if summary.failed > 0 {
+            inner.failures += 1;
+            if inner.failures >= 3 {
+                inner.enabled = false;
+                inner.pending = false;
+                inner.next_run_at = 0;
+                inner.note = format!(
+                    "连续 {} 轮有失败，自动循环已停止（{}）",
+                    inner.failures, summary.last_error
+                );
+                return;
             }
+            inner.note = format!(
+                "本轮 {}/{} 个专家成功（第 {} 次有失败）",
+                summary.total - summary.failed,
+                summary.total,
+                inner.failures
+            );
         } else {
             inner.failures = 0;
+            inner.note = format!("本轮 {} 个专家全部完成", summary.succeeded);
         }
 
         if inner.pending {

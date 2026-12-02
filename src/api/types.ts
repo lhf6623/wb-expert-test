@@ -22,6 +22,10 @@ export interface Run {
   conversation: string
   /** 截图地址，如 /shots/xxx.png */
   shot: string
+  /** 批次信息：一次「开始测试」跑多个专家时共享同一个 batchId */
+  batchId?: string | null
+  batchIndex?: number | null
+  batchTotal?: number | null
   /** 实时阶段文案，如「已完成 18s」 */
   stage?: string
   logs?: string[]
@@ -71,6 +75,8 @@ export interface LoopState {
 
 export interface AppConfig {
   expert: string
+  /** 多专家：按顺序逐个测试 */
+  experts: string[]
   prompts: string[]
   workbuddyExe: string
 }
@@ -87,13 +93,13 @@ export interface AppStateSnapshot {
 }
 
 export interface RunTestInput {
-  expert: string
+  experts: string[]
   prompt: string
 }
 
 export interface LoopInput {
   enabled: boolean
   intervalMin: number
-  expert: string
+  experts: string[]
   prompt: string
 }

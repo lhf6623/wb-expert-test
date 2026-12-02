@@ -646,8 +646,8 @@ pub async fn execute(
     };
 
     let _ = store::save_runs(state);
-    state.busy.store(false, std::sync::atomic::Ordering::SeqCst);
-    state.abort.store(false, std::sync::atomic::Ordering::SeqCst);
+    // busy / abort 由调用方（单次命令、批次、自动循环）负责收尾，
+    // 这样一批多个专家之间不会把 busy 放掉
     summary
 }
 
@@ -690,6 +690,10 @@ pub fn ensure_busy(state: &AppState) -> Result<(), CmdError> {
 }
 
 pub fn new_run(expert: &str, prompt: &str) -> Run {
+    new_run_with_batch(expert, prompt, None)
+}
+
+pub fn new_run_with_batch(expert: &str, prompt: &str, batch: Option<(&str, u32, u32)>) -> Run {
     Run {
         id: new_run_id(),
         expert: expert.to_string(),
@@ -708,5 +712,60 @@ pub fn new_run(expert: &str, prompt: &str) -> Run {
         shot: String::new(),
         stage: None,
         logs: Some(Vec::new()),
+        batch_id: batch.map(|(id, _, _)| id.to_string()),
+        batch_index: batch.map(|(_, index, _)| index),
+        batch_total: batch.map(|(_, _, total)| total),
     }
+}
+
+/// 一批的汇总（自动循环据此决定失败计数/下一轮）
+pub struct BatchSummary {
+    pub total: u32,
+    pub succeeded: u32,
+    pub failed: u32,
+    pub aborted: bool,
+    pub last_error: String,
+}
+
+/// 串行跑完一批专家：上一个跑完（无论成败）才跑下一个。
+/// 中途取消会停掉当前专家并丢弃剩余专家。
+pub async fn execute_batch(
+    state: &AppState,
+    experts: &[String],
+    prompt: &str,
+    port: u16,
+    timeout_ms: u64,
+    batch_id: &str,
+) -> BatchSummary {
+    let total = experts.len() as u32;
+    let mut summary = BatchSummary { total, succeeded: 0, failed: 0, aborted: false, last_error: String::new() };
+
+    for (index, expert) in experts.iter().enumerate() {
+        if state.abort.load(std::sync::atomic::Ordering::SeqCst) {
+            summary.aborted = true;
+            break;
+        }
+
+        let run = new_run_with_batch(expert, prompt, Some((batch_id, index as u32 + 1, total)));
+        let run_id = run.id.clone();
+        if let Ok(mut runs) = state.runs.lock() {
+            runs.insert(0, run);
+        }
+        let _ = store::save_runs(state);
+
+        let result = execute(state, &run_id, port, expert, prompt, timeout_ms).await;
+        if result.status == "done" {
+            summary.succeeded += 1;
+        } else {
+            summary.failed += 1;
+            summary.last_error = result.error;
+        }
+
+        if state.abort.load(std::sync::atomic::Ordering::SeqCst) {
+            summary.aborted = true;
+            break;
+        }
+    }
+
+    summary
 }

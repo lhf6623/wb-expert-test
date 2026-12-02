@@ -146,12 +146,11 @@ async function handleSavePrompts(prompts: string[], reason: SaveReason) {
   }
 }
 
-async function handleSaveExpert(expert: string) {
-  if (!expert) return
+async function handleSaveExperts(experts: string[]) {
   try {
-    await store.saveExpert(expert)
+    await store.saveExperts(experts)
   } catch {
-    // 保存专家名失败不打扰用户，下次交互会再写入
+    // 保存失败不打扰用户，下次交互会再写入
   }
 }
 
@@ -246,7 +245,7 @@ async function handleSaveExePath(path: string) {
         @cancel="handleCancel"
         @invalid="toast.show"
         @save-prompts="handleSavePrompts"
-        @save-expert="handleSaveExpert"
+        @save-experts="handleSaveExperts"
         @set-loop="handleLoop"
         @refresh="handleRefresh"
       />

@@ -30,6 +30,13 @@ pub struct Run {
     pub stage: Option<String>,
     #[serde(default)]
     pub logs: Option<Vec<String>>,
+    /// 批次信息：一次「开始测试」跑多个专家时，同一批的记录共享 batchId
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    #[serde(default)]
+    pub batch_index: Option<u32>,
+    #[serde(default)]
+    pub batch_total: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -102,6 +109,9 @@ impl Default for LoopState {
 pub struct AppConfig {
     #[serde(default)]
     pub expert: String,
+    /// 多专家：按顺序逐个测试；为空时回退到单值 expert
+    #[serde(default)]
+    pub experts: Vec<String>,
     #[serde(default)]
     pub prompts: Vec<String>,
     #[serde(default)]
@@ -124,6 +134,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             expert: String::new(),
+            experts: Vec::new(),
             prompts: Vec::new(),
             workbuddy_exe: String::new(),
             cdp_port: 9333,
@@ -137,6 +148,7 @@ impl Default for AppConfig {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigPatch {
     pub expert: Option<String>,
+    pub experts: Option<Vec<String>>,
     pub prompts: Option<Vec<String>>,
     pub workbuddy_exe: Option<String>,
 }
@@ -156,8 +168,27 @@ pub struct AppStateSnapshot {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RunTestInput {
+    /// 要依次测试的专家（有序）
+    #[serde(default)]
+    pub experts: Vec<String>,
+    /// 兼容旧前端/旧调用：只传一个专家名时也算一批
+    #[serde(default)]
     pub expert: String,
     pub prompt: String,
+}
+
+impl RunTestInput {
+    /// 去空白、去重、保序
+    pub fn expert_list(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for name in self.experts.iter().chain(std::iter::once(&self.expert)) {
+            let name = name.trim();
+            if !name.is_empty() && !out.iter().any(|existing| existing == name) {
+                out.push(name.to_string());
+            }
+        }
+        out
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -166,9 +197,24 @@ pub struct LoopInput {
     pub enabled: bool,
     pub interval_min: u64,
     #[serde(default)]
+    pub experts: Vec<String>,
+    #[serde(default)]
     pub expert: String,
     #[serde(default)]
     pub prompt: String,
+}
+
+impl LoopInput {
+    pub fn expert_list(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for name in self.experts.iter().chain(std::iter::once(&self.expert)) {
+            let name = name.trim();
+            if !name.is_empty() && !out.iter().any(|existing| existing == name) {
+                out.push(name.to_string());
+            }
+        }
+        out
+    }
 }
 
 /// 命令错误：前端拿到 { code, message }
