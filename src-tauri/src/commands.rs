@@ -109,8 +109,28 @@ pub async fn remove_run(state: State<'_, AppState>, id: String) -> Result<OkResu
 pub async fn save_config(state: State<'_, AppState>, patch: ConfigPatch) -> Result<ConfigResult, CmdError> {
     let inner = state.inner();
     let mut config = crate::store::read_config(inner);
+    if let Some(experts) = patch.experts {
+        let cleaned: Vec<String> = experts
+            .into_iter()
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .fold(Vec::new(), |mut acc, item| {
+                if !acc.contains(&item) {
+                    acc.push(item);
+                }
+                acc
+            });
+        // 同步旧的单值字段，否则 read_config 的兼容逻辑会把清空的专家又补回来
+        config.expert = cleaned.first().cloned().unwrap_or_default();
+        config.experts = cleaned;
+    }
     if let Some(expert) = patch.expert {
-        config.expert = expert;
+        let expert = expert.trim().to_string();
+        config.expert = expert.clone();
+        // 旧前端只传单值时，同步到列表
+        if config.experts.is_empty() && !expert.is_empty() {
+            config.experts = vec![expert];
+        }
     }
     if let Some(prompts) = patch.prompts {
         config.prompts = prompts
