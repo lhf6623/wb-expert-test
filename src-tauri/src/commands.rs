@@ -168,15 +168,21 @@ pub async fn pick_exe(state: State<'_, AppState>) -> Result<PickResult, CmdError
 #[tauri::command]
 pub async fn reveal(state: State<'_, AppState>) -> Result<OkResult, CmdError> {
     let inner = state.inner();
-    let port = cdp_port(inner);
-    let client = crate::cdp::Client::connect(port)
-        .await
-        .map_err(|e| CmdError::new("CDP_FAILED", e))?;
-    client
-        .bring_to_front()
-        .await
-        .map_err(|e| CmdError::new("CDP_FAILED", e))?;
-    Ok(OkResult { ok: true })
+
+    // 1) 原生窗口激活：不依赖调试端口，最小化也能还原
+    let native_ok = crate::env::focus_workbuddy().is_ok();
+
+    // 2) CDP 兜底：把渲染页也激活（端口没开就忽略）
+    let mut cdp_ok = false;
+    if let Ok(client) = crate::cdp::Client::connect(cdp_port(inner)).await {
+        cdp_ok = client.bring_to_front().await.is_ok();
+    }
+
+    if native_ok || cdp_ok {
+        Ok(OkResult { ok: true })
+    } else {
+        Err(CmdError::new("NO_WINDOW", "没找到 WorkBuddy 窗口，确认它正在运行"))
+    }
 }
 
 #[tauri::command]

@@ -205,6 +205,113 @@ pub fn find_exe(state: &AppState, config: &AppConfig, force: bool) -> (String, S
     (String::new(), String::new())
 }
 
+/// WorkBuddy 的所有进程 pid（Electron 有主进程 + 渲染进程，窗口挂在其中一个上）
+fn workbuddy_pids() -> Vec<u32> {
+    let system = sysinfo::System::new_all();
+    system
+        .processes()
+        .iter()
+        .filter(|(_, process)| {
+            let name = process.name().to_string_lossy();
+            name.eq_ignore_ascii_case("WorkBuddy.exe") || name.eq_ignore_ascii_case("WorkBuddy")
+        })
+        .map(|(pid, _)| pid.as_u32())
+        .collect()
+}
+
+#[cfg(windows)]
+struct WindowSearch {
+    pids: Vec<u32>,
+    found: Option<windows_sys::Win32::Foundation::HWND>,
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn enum_window_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> windows_sys::core::BOOL {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    let search = &mut *(lparam as *mut WindowSearch);
+    if IsWindowVisible(hwnd) == 0 {
+        return 1;
+    }
+    let mut pid: u32 = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if !search.pids.contains(&pid) {
+        return 1;
+    }
+    if GetWindowTextLengthW(hwnd) == 0 {
+        return 1;
+    }
+    search.found = Some(hwnd);
+    0 // 找到就停
+}
+
+/// 把 WorkBuddy 窗口还原并切到前台。CDP 的 Page.bringToFront 只激活渲染页，
+/// 在 Electron 上不会触发 Windows 的前台切换，所以这里直接调 Win32。
+#[cfg(windows)]
+pub fn focus_workbuddy() -> Result<(), CmdError> {
+    use windows_sys::Win32::Foundation::LPARAM;
+    use windows_sys::Win32::System::Threading::AttachThreadInput;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    let pids = workbuddy_pids();
+    if pids.is_empty() {
+        return Err(CmdError::new("NOT_RUNNING", "WorkBuddy 没在运行"));
+    }
+
+    let mut search = WindowSearch { pids, found: None };
+    unsafe {
+        EnumWindows(Some(enum_window_proc), &mut search as *mut WindowSearch as LPARAM);
+    }
+    let Some(hwnd) = search.found else {
+        crate::append_log("[focus] 没有找到可见窗口");
+        return Err(CmdError::new("NO_WINDOW", "没找到 WorkBuddy 主窗口"));
+    };
+
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+
+        // Windows 的前台锁：调用方不是前台进程时 SetForegroundWindow 可能只闪一下任务栏。
+        // 临时把自己和前台窗口的输入队列连起来，再激活。
+        let foreground = GetForegroundWindow();
+        let foreground_thread = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+        let target_thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        if foreground_thread != target_thread {
+            AttachThreadInput(foreground_thread, target_thread, 1);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            AttachThreadInput(foreground_thread, target_thread, 0);
+        } else {
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+
+        let activated = SetForegroundWindow(hwnd);
+        let now = GetForegroundWindow();
+        crate::append_log(&format!(
+            "[focus] 激活 WorkBuddy hwnd={hwnd:p} result={activated} foreground={now:p}"
+        ));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn focus_workbuddy() -> Result<(), CmdError> {
+    Err(CmdError::new("UNSUPPORTED", "当前平台不支持窗口激活"))
+}
+
 pub fn launch_workbuddy(exe: &str, port: u16) -> Result<u32, CmdError> {
     let mut command = Command::new(exe);
     command

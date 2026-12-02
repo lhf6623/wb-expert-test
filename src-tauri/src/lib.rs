@@ -13,7 +13,7 @@ pub mod wb;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// 没有控制台后，panic 和启动错误要落到文件里，否则用户那边就是「静默失败」
-fn append_log(line: &str) {
+pub(crate) fn append_log(line: &str) {
     use std::io::Write;
 
     let base = std::env::var("APPDATA")
