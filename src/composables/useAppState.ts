@@ -1,0 +1,204 @@
+// 应用级唯一状态源：/api/state 快照 + 轮询 + 动作。
+// 组件只读这里的派生值、通过 actions 改后端，不直接 fetch。
+import { computed, readonly, shallowRef } from 'vue'
+import { api } from '@/api/client'
+import type {
+  AppConfig,
+  AppStateSnapshot,
+  EnvInfo,
+  ExpertInfo,
+  LoopInput,
+  LoopState,
+  Run,
+  RunTestInput,
+} from '@/api/types'
+
+const POLL_RUNNING_MS = 1200
+const POLL_IDLE_MS = 4000
+const POLL_ERROR_MS = 3000
+
+const EMPTY_ENV: EnvInfo = {
+  cdp: false,
+  running: false,
+  port: 9333,
+  appTitle: '',
+  exePath: '',
+  exeSource: '',
+  installed: false,
+}
+
+const EMPTY_CONFIG: AppConfig = { expert: '', prompts: [], workbuddyExe: '' }
+
+const EMPTY_LOOP: LoopState = {
+  enabled: false,
+  mode: 'interval',
+  intervalSec: 300,
+  intervalMin: 5,
+  count: 0,
+  lastTriggerAt: 0,
+  nextRunAt: 0,
+  note: '',
+  waiting: false,
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function createAppState() {
+  const snapshot = shallowRef<AppStateSnapshot | null>(null)
+  const lastError = shallowRef('')
+
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let polling = false
+  let inFlight = false
+
+  const env = computed(() => snapshot.value?.env ?? EMPTY_ENV)
+  const experts = computed<ExpertInfo[]>(() => snapshot.value?.experts ?? [])
+  const config = computed(() => snapshot.value?.config ?? EMPTY_CONFIG)
+  const runs = computed<Run[]>(() => snapshot.value?.runs ?? [])
+  const loop = computed(() => snapshot.value?.loop ?? EMPTY_LOOP)
+  const version = computed(() => snapshot.value?.version ?? '')
+  const busy = computed(() => snapshot.value?.busy ?? false)
+  const loaded = computed(() => snapshot.value !== null)
+  const isRunning = computed(() => busy.value || runs.value.some((run) => run.status === 'running'))
+
+  function schedule(ms: number) {
+    if (!polling) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      void refresh()
+    }, ms)
+  }
+
+  async function refresh() {
+    if (inFlight) return
+    inFlight = true
+    try {
+      const data = await api.state()
+      snapshot.value = data
+      lastError.value = ''
+      const stillRunning = data.busy || data.runs.some((run) => run.status === 'running')
+      schedule(stillRunning ? POLL_RUNNING_MS : POLL_IDLE_MS)
+    } catch (error) {
+      lastError.value = describeError(error)
+      schedule(POLL_ERROR_MS)
+    } finally {
+      inFlight = false
+    }
+  }
+
+  function start() {
+    if (polling) return
+    polling = true
+    void refresh()
+  }
+
+  function stop() {
+    polling = false
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  async function runTest(input: RunTestInput) {
+    await api.runTest(input)
+    await api.saveConfig({ expert: input.expert }).catch(() => {})
+    await refresh()
+  }
+
+  async function cancel() {
+    await api.cancel()
+    await refresh()
+  }
+
+  async function removeRun(id: string) {
+    await api.removeRun(id)
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, runs: current.runs.filter((run) => run.id !== id) }
+    await refresh()
+  }
+
+  async function savePrompts(prompts: string[]) {
+    await api.saveConfig({ prompts })
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, config: { ...current.config, prompts } }
+    await refresh()
+  }
+
+  async function saveExpert(expert: string) {
+    await api.saveConfig({ expert })
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, config: { ...current.config, expert } }
+    await refresh()
+  }
+
+  async function setLoop(input: LoopInput) {
+    const res = await api.setLoop(input)
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, loop: res.loop }
+    await refresh()
+  }
+
+  async function restartWorkBuddy() {
+    await api.restart()
+    await refresh()
+  }
+
+  async function reveal() {
+    await api.reveal()
+  }
+
+  async function detectExe() {
+    const res = await api.detectExe()
+    await refresh()
+    return res
+  }
+
+  async function pickExe() {
+    const res = await api.pickExe()
+    await refresh()
+    return res
+  }
+
+  return {
+    // 只读派生状态
+    env,
+    experts,
+    config,
+    runs,
+    loop,
+    version,
+    busy,
+    loaded,
+    isRunning,
+    lastError: readonly(lastError),
+    // 生命周期
+    refresh,
+    start,
+    stop,
+    // 动作
+    runTest,
+    cancel,
+    removeRun,
+    savePrompts,
+    saveExpert,
+    setLoop,
+    restartWorkBuddy,
+    reveal,
+    detectExe,
+    pickExe,
+  }
+}
+
+export type AppStateStore = ReturnType<typeof createAppState>
+
+let instance: AppStateStore | null = null
+
+/** 应用级单例：同一个状态源，所有组件共享 */
+export function useAppState(): AppStateStore {
+  if (!instance) instance = createAppState()
+  return instance
+}

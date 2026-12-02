@@ -1,39 +1,28 @@
 <script setup lang="ts">
-import { onMounted, shallowRef } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
+import { useAppState } from '@/composables/useAppState'
 
-interface StateResponse {
-  version?: string
-}
+const { env, version, loaded, lastError, start, stop } = useAppState()
 
-const version = shallowRef('')
-const status = shallowRef<'checking' | 'ok' | 'down'>('checking')
-
-async function probe() {
-  status.value = 'checking'
-  try {
-    const res = await fetch('/api/state')
-    if (!res.ok) throw new Error('HTTP ' + res.status)
-    const data = (await res.json()) as StateResponse
-    version.value = data.version ?? ''
-    status.value = 'ok'
-  } catch {
-    status.value = 'down'
-  }
-}
-
-onMounted(probe)
+onMounted(start)
+onUnmounted(stop)
 </script>
 
 <template>
   <main class="shell">
     <h1 class="title">WorkBuddy 专家回归测试台</h1>
-    <p class="lead">Vue 3 + TypeScript + Vite 脚手架已就绪，界面正在按组件边界迁移。</p>
+    <p class="lead">Vue 3 + TypeScript + Vite 已跑通状态层，界面正在按组件边界迁移。</p>
+
     <p class="probe">
-      <span class="dot" :class="status" />
-      <span v-if="status === 'ok'">后端已连接<template v-if="version"> · v{{ version }}</template></span>
-      <span v-else-if="status === 'down'">后端未连接（先跑 node server.mjs）</span>
+      <span class="dot" :class="loaded ? (env.running ? 'ok' : 'bad') : ''" />
+      <span v-if="loaded">
+        {{ env.running ? 'WorkBuddy 已启动' : 'WorkBuddy 未启动' }}
+        <template v-if="version"> · v{{ version }}</template>
+      </span>
       <span v-else>连接后端…</span>
     </p>
+
+    <p v-if="lastError" class="error">连不上本地服务：{{ lastError }}</p>
   </main>
 </template>
 
@@ -72,7 +61,12 @@ onMounted(probe)
   background: var(--color-ok);
 }
 
-.dot.down {
+.dot.bad {
   background: var(--color-bad);
+}
+
+.error {
+  margin-top: 16px;
+  color: var(--color-bad);
 }
 </style>
