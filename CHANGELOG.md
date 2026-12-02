@@ -4,6 +4,7 @@
 - **后端迁移到 Rust（Tauri 命令层）**：环境探测（sysinfo + winreg）、专家列表、记录与配置读写、截图清理、启动/重启 WorkBuddy 已用 Rust 重写；前端改走 `invoke`，不再需要本地 HTTP 服务
 - 已移除 8765 HTTP 服务与 Node sidecar（打包不再内置 `wbnode.exe`）
 - 自动化流程已用 Rust 重写：10 步编排、Ctrl+A 覆盖 + 发送前强校验、`已完成 Ns` 优先的结束判定、取消与看门狗；真机跑通一轮（21.8s，回答 16 字）
+- 修复：开发版启动时会弹出一个黑色控制台窗口——debug 构建原本按 console 子系统链接，现在所有构建都是 GUI 子系统；崩溃信息改为写入 `%APPDATA%\cn.wbtest.expertlab\app.log`
 - 还没移植：自动循环（点开关会提示尚未接上）
 - 界面从原生 JS 迁移到 Vue 3.5 + TypeScript + Vite（`src/`），按职责拆分：顶栏与状态徽标、提示条、发起测试、常用语句、自动循环、测试记录
 - 新增类型化 API 客户端与应用级状态层（轮询 + 动作），组件不再各自 fetch；`vue-tsc --noEmit` 零报错

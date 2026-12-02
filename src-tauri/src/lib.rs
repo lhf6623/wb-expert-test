@@ -11,7 +11,36 @@ pub mod wb;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+/// 没有控制台后，panic 和启动错误要落到文件里，否则用户那边就是「静默失败」
+fn append_log(line: &str) {
+    use std::io::Write;
+
+    let base = std::env::var("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join("cn.wbtest.expertlab");
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("app.log"))
+    else {
+        return;
+    };
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let _ = writeln!(file, "[{secs}] {line}");
+}
+
+fn install_panic_log() {
+    std::panic::set_hook(Box::new(|info| {
+        append_log(&format!("[panic] {info}"));
+    }));
+}
+
 pub fn run() {
+    install_panic_log();
+    append_log("app start");
+
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -68,5 +97,8 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .unwrap_or_else(|e| {
+            append_log(&format!("[fatal] {e}"));
+            panic!("error while running tauri application: {e}");
+        });
 }
