@@ -7,8 +7,8 @@ const props = defineProps<{ run: Run }>()
 
 const emit = defineEmits<{
   remove: [id: string]
-  reuse: [prompt: string]
-  copy: [run: Run]
+  copyPrompt: [text: string]
+  copyAnswer: [run: Run]
 }>()
 
 const badge = computed(() => {
@@ -44,11 +44,56 @@ const runningText = computed(() => {
           <span>{{ duration }}</span>
         </template>
       </div>
+      <button
+        class="card-icon"
+        type="button"
+        title="删除这条记录"
+        aria-label="删除这条记录"
+        @click="emit('remove', run.id)"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          <path d="M10 11v6" />
+          <path d="M14 11v6" />
+        </svg>
+      </button>
     </div>
 
     <div class="run-body">
       <div class="block-label">测试语句</div>
-      <div class="q-text">{{ run.prompt }}</div>
+      <div class="q-text">
+        <button
+          class="box-icon"
+          type="button"
+          title="复制这条语句"
+          aria-label="复制这条语句"
+          @click="emit('copyPrompt', run.prompt)"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+          </svg>
+        </button>
+        {{ run.prompt }}
+      </div>
 
       <template v-if="run.status === 'running'">
         <div class="steps"><span class="dotpulse" />{{ runningText }}</div>
@@ -57,19 +102,33 @@ const runningText = computed(() => {
       <template v-else-if="run.status === 'error'">
         <div class="err-box">{{ run.stepText || '失败' }}：{{ run.error || '未知错误' }}</div>
         <div v-if="run.hint" class="hint-box">💡 {{ run.hint }}</div>
-        <div class="run-actions">
-          <button class="btn small" @click="emit('reuse', run.prompt)">复用这条语句</button>
-          <button class="btn small ghost" @click="emit('remove', run.id)">删除</button>
-        </div>
       </template>
 
       <template v-else>
         <div class="block-label">专家回答</div>
-        <div class="a-text" :class="{ empty: !run.answer }">{{ run.answer || '（空）' }}</div>
-        <div class="run-actions">
-          <button class="btn small" @click="emit('copy', run)">复制回答</button>
-          <button class="btn small" @click="emit('reuse', run.prompt)">复用这条语句</button>
-          <button class="btn small ghost" @click="emit('remove', run.id)">删除</button>
+        <div class="a-text" :class="{ empty: !run.answer }">
+          <button
+            v-if="run.answer"
+            class="box-icon"
+            type="button"
+            title="复制回答"
+            aria-label="复制回答"
+            @click="emit('copyAnswer', run)"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+              <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+            </svg>
+          </button>
+          {{ run.answer || '（空）' }}
         </div>
       </template>
     </div>
@@ -125,6 +184,32 @@ const runningText = computed(() => {
   gap: 8px;
 }
 
+.card-icon {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.card-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.card-icon:hover {
+  background: var(--err-weak);
+  color: var(--err);
+}
+
 .run-body {
   padding: 12px 14px;
   display: flex;
@@ -142,10 +227,11 @@ const runningText = computed(() => {
 
 .q-text,
 .a-text {
+  position: relative;
+  padding: 10px 40px 10px 12px;
   white-space: pre-wrap;
   word-break: break-word;
   border-radius: 10px;
-  padding: 10px 12px;
   font-size: 13px;
   line-height: 1.7;
 }
@@ -162,7 +248,36 @@ const runningText = computed(() => {
 }
 
 .a-text.empty {
+  padding-right: 12px;
   color: var(--text-3);
+}
+
+.box-icon {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.box-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.box-icon:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text);
 }
 
 .steps {
@@ -199,12 +314,6 @@ const runningText = computed(() => {
   font-size: 12.5px;
 }
 
-.run-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 @media (prefers-color-scheme: dark) {
   .run-card {
     background: #1b1e24;
@@ -233,6 +342,10 @@ const runningText = computed(() => {
   .a-text {
     background: #171a20;
     border-color: #2a2f38;
+  }
+
+  .box-icon:hover {
+    background: rgba(255, 255, 255, 0.08);
   }
 
   .err-box {

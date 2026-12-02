@@ -1,5 +1,5 @@
-// 表单草稿（专家列表 + 测试语句）：编辑发生在 RunForm，"复用这条语句" 由 App 写入，
-// 所以放成应用级单例，避免父子之间来回转发。
+// 表单草稿（专家列表 + 测试语句）：编辑发生在 RunForm，所以放成应用级单例，
+// 避免父子之间来回转发。
 import { readonly, shallowRef } from 'vue'
 
 function createDraft() {
@@ -28,10 +28,6 @@ function createDraft() {
     experts.value = [...names]
   }
 
-  function setPrompt(value: string) {
-    prompt.value = value
-  }
-
   return {
     experts: readonly(experts),
     expertInput,
@@ -39,7 +35,6 @@ function createDraft() {
     addExpert,
     removeExpert,
     setExperts,
-    setPrompt,
   }
 }
 

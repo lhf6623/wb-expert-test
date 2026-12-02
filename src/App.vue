@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import type { LoopInput, Run, RunTestInput } from '@/api/types'
 import { useAppState } from '@/composables/useAppState'
-import { useDraft } from '@/composables/useDraft'
 import { useToast } from '@/composables/useToast'
 import TopBar from './components/TopBar.vue'
 import ExeBanner from './components/ExeBanner.vue'
@@ -16,7 +15,6 @@ type SaveReason = 'saved' | 'removed' | 'cleared'
 
 const store = useAppState()
 const toast = useToast()
-const { setPrompt } = useDraft()
 
 const { env, experts, config, runs, loop, version, loaded, isRunning, lastError, start, stop } = store
 
@@ -90,18 +88,21 @@ async function handleRemove(id: string) {
   }
 }
 
-function handleReuse(text: string) {
-  setPrompt(text)
-  toast.show('已填入这条语句')
-}
-
-async function handleCopy(run: Run) {
+async function copyText(text: string, done: string) {
   try {
-    await navigator.clipboard.writeText(run.answer || '')
-    toast.show('回答已复制')
+    await navigator.clipboard.writeText(text)
+    toast.show(done)
   } catch {
     toast.show('复制失败，可手动选中文本')
   }
+}
+
+async function handleCopyPrompt(text: string) {
+  await copyText(text, '语句已复制')
+}
+
+async function handleCopyAnswer(run: Run) {
+  await copyText(run.answer || '', '回答已复制')
 }
 
 async function handleReveal() {
@@ -259,8 +260,8 @@ async function handleSaveExePath(path: string) {
       <RunList
         :runs="runs"
         @remove="handleRemove"
-        @reuse="handleReuse"
-        @copy="handleCopy"
+        @copy-prompt="handleCopyPrompt"
+        @copy-answer="handleCopyAnswer"
       />
     </section>
   </main>

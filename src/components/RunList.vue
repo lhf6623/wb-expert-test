@@ -6,8 +6,8 @@ defineProps<{ runs: Run[] }>()
 
 const emit = defineEmits<{
   remove: [id: string]
-  reuse: [prompt: string]
-  copy: [run: Run]
+  copyPrompt: [text: string]
+  copyAnswer: [run: Run]
 }>()
 </script>
 
@@ -18,8 +18,8 @@ const emit = defineEmits<{
       :key="run.id"
       :run="run"
       @remove="emit('remove', $event)"
-      @reuse="emit('reuse', $event)"
-      @copy="emit('copy', $event)"
+      @copy-prompt="emit('copyPrompt', $event)"
+      @copy-answer="emit('copyAnswer', $event)"
     />
   </div>
   <div v-else class="empty">
