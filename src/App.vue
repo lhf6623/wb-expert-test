@@ -9,6 +9,7 @@ import TopBar from './components/TopBar.vue'
 import ExeBanner from './components/ExeBanner.vue'
 import NoticeBanner from './components/NoticeBanner.vue'
 import RunForm from './components/RunForm.vue'
+import PortPanel from './components/PortPanel.vue'
 import RunList from './components/RunList.vue'
 import ToastHost from './components/ToastHost.vue'
 
@@ -18,6 +19,17 @@ const store = useAppState()
 const toast = useToast()
 
 const { env, experts, config, runs, loop, version, loaded, isRunning, lastError, start, stop } = store
+
+/** 端口输入框的值：改动后点「重启 WorkBuddy」就用这个端口 */
+const portDraft = shallowRef(String(config.value?.cdpPort || 9333))
+
+watch(
+  () => config.value?.cdpPort,
+  (value) => {
+    if (value) portDraft.value = String(value)
+  },
+  { immediate: true },
+)
 
 const exeDismissed = shallowRef(false)
 const restarting = shallowRef(false)
@@ -131,11 +143,16 @@ async function handleReveal() {
   }
 }
 
+function draftPort(): number | undefined {
+  const n = Number(portDraft.value)
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined
+}
+
 async function handleRestart() {
   if (restarting.value) return
   restarting.value = true
   try {
-    const res = await store.restartWorkBuddy()
+    const res = await store.restartWorkBuddy(draftPort())
     if (res.ok) {
       notice.value = null
       toast.show('WorkBuddy 已带自动化通道重启（端口 ' + res.port + '）')
@@ -233,7 +250,16 @@ async function handleSaveExePath(path: string) {
 </script>
 
 <template>
-  <TopBar :env="env" :version="version" :restarting="restarting" @reveal="handleReveal" @restart="handleRestart" />
+  <TopBar :version="version" @reveal="handleReveal">
+    <template #connect>
+      <PortPanel
+        v-model:port="portDraft"
+        :env="env"
+        :restarting="restarting"
+        @restart="handleRestart"
+      />
+    </template>
+  </TopBar>
 
   <ExeBanner
     v-if="showExeBanner"
@@ -256,6 +282,7 @@ async function handleSaveExePath(path: string) {
   <main class="layout">
     <section class="panel form-panel">
       <RunForm
+        :ready="env.cdp"
         :experts="experts"
         :config="config"
         :loop="loop"
@@ -322,6 +349,7 @@ async function handleSaveExePath(path: string) {
 @media (max-width: 1080px) {
   .layout {
     grid-template-columns: 1fr;
+    padding: 14px 16px 18px;
     overflow: visible;
   }
 

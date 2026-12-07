@@ -1,17 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EnvInfo } from '@/api/types'
-import StatusPills from './StatusPills.vue'
 
 const props = defineProps<{
-  env: EnvInfo
   version: string
-  restarting: boolean
 }>()
 
 const emit = defineEmits<{
   reveal: []
-  restart: []
 }>()
 
 const showVersion = computed(() => Boolean(props.version) && props.version !== '0.0.0')
@@ -30,18 +25,12 @@ const showVersion = computed(() => Boolean(props.version) && props.version !== '
       </div>
     </div>
 
-    <div class="topbar-right">
-      <StatusPills :env="env" />
-      <button class="btn ghost" title="把 WorkBuddy 窗口切到前台" @click="emit('reveal')">
+    <!-- 顶部一块：左边品牌，右边 WorkBuddy 连接控制 + 切窗口 -->
+    <div class="topbar-tools">
+      <slot name="connect" />
+      <span class="tool-sep" aria-hidden="true" />
+      <button class="btn ghost small tool-btn" title="把 WorkBuddy 窗口切到前台" @click="emit('reveal')">
         切到 WorkBuddy
-      </button>
-      <button
-        class="btn ghost"
-        :disabled="restarting"
-        title="以自动化调试端口重启 WorkBuddy"
-        @click="emit('restart')"
-      >
-        {{ restarting ? '重启中…' : '重启 WorkBuddy' }}
       </button>
     </div>
   </header>
@@ -53,11 +42,36 @@ const showVersion = computed(() => Boolean(props.version) && props.version !== '
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 24px;
+  gap: 18px;
+  padding: 12px 24px;
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: saturate(180%) blur(12px);
   border-bottom: 1px solid var(--line);
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tool-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
 }
 
 .brand {
@@ -107,12 +121,22 @@ const showVersion = computed(() => Boolean(props.version) && props.version !== '
   color: var(--text-3);
 }
 
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+@media (max-width: 1180px) {
+  .topbar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .topbar-tools {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 1080px) {
+  .topbar {
+    padding: 12px 16px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

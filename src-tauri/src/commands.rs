@@ -62,6 +62,112 @@ pub struct PickResult {
     pub env: Option<EnvInfo>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortTestResult {
+    pub ok: bool,
+    pub port: u16,
+    pub browser: String,
+    pub title: String,
+    pub error: String,
+    pub env: Option<EnvInfo>,
+}
+
+/// 测试某个端口上是不是 WorkBuddy 的调试端口；只有测试通过才写进配置。
+#[tauri::command]
+pub async fn test_port(state: State<'_, AppState>, port: u16) -> Result<PortTestResult, CmdError> {
+    let inner = state.inner();
+    if port == 0 {
+        return Ok(PortTestResult {
+            ok: false,
+            port,
+            browser: String::new(),
+            title: String::new(),
+            error: "端口号必须大于 0".into(),
+            env: None,
+        });
+    }
+
+    let client = reqwest::Client::builder()
+        // 本机 127.0.0.1 必须直连：开了系统代理时不能让请求走代理，否则会超时/卡住
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .map_err(|e| CmdError::internal(format!("创建 HTTP 客户端失败：{e}")))?;
+    let base = format!("http://127.0.0.1:{port}");
+
+    let version = match async {
+        let res = client.get(format!("{base}/json/version")).send().await?;
+        let value: serde_json::Value = res.json().await?;
+        Ok::<serde_json::Value, reqwest::Error>(value)
+    }
+    .await
+    {
+        Ok(value) => value,
+        Err(err) => {
+            let message = if err.is_timeout() {
+                format!("端口 {port} 响应超时（3 秒）")
+            } else if err.is_connect() {
+                format!("端口 {port} 没有响应：WorkBuddy 不是用调试端口启动的")
+            } else {
+                format!("端口 {port} 不是 WorkBuddy 的调试端口：{err}")
+            };
+            return Ok(PortTestResult {
+                ok: false,
+                port,
+                browser: String::new(),
+                title: String::new(),
+                error: message,
+                env: None,
+            });
+        }
+    };
+
+    let browser = version
+        .get("Browser")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut title = String::new();
+    if let Ok(res) = client.get(format!("{base}/json/list")).send().await {
+        if let Ok(list) = res.json::<Vec<serde_json::Value>>().await {
+            let is_page = |t: &&serde_json::Value| t.get("type").and_then(|v| v.as_str()) == Some("page");
+            let is_renderer = |t: &&serde_json::Value| {
+                t.get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|u| u.contains("renderer/index.html"))
+                    .unwrap_or(false)
+            };
+            let page = list
+                .iter()
+                .find(|t| is_page(&t) && is_renderer(&t))
+                .or_else(|| list.iter().find(|t| is_page(&t)));
+            if let Some(page) = page {
+                title = page
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+            }
+        }
+    }
+
+    // 测试通过才落到配置里
+    let mut config = crate::store::read_config(inner);
+    config.cdp_port = port;
+    crate::store::write_config(inner, &config)?;
+
+    let env = crate::env::collect(inner).await;
+    Ok(PortTestResult {
+        ok: true,
+        port,
+        browser,
+        title,
+        error: String::new(),
+        env: Some(env),
+    })
+}
+
 fn cdp_port(state: &AppState) -> u16 {
     let config = crate::store::read_config(state);
     if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port }
@@ -84,22 +190,9 @@ pub async fn get_state(state: State<'_, AppState>) -> Result<AppStateSnapshot, C
 #[tauri::command]
 pub async fn remove_run(state: State<'_, AppState>, id: String) -> Result<OkResult, CmdError> {
     let inner = state.inner();
-    let shot = {
+    {
         let mut runs = inner.runs.lock().map_err(|_| CmdError::internal("记录锁被污染"))?;
-        runs.iter()
-            .position(|run| run.id == id)
-            .map(|index| runs.remove(index).shot)
-    };
-    if let Some(shot) = shot {
-        if !shot.is_empty() {
-            let name = std::path::Path::new(&shot)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            if !name.is_empty() {
-                let _ = std::fs::remove_file(inner.shot_dir.join(name));
-            }
-        }
+        runs.retain(|run| run.id != id);
     }
     crate::store::save_runs(inner)?;
     Ok(OkResult { ok: true })
@@ -141,6 +234,11 @@ pub async fn save_config(state: State<'_, AppState>, patch: ConfigPatch) -> Resu
     }
     if let Some(exe) = patch.workbuddy_exe {
         config.workbuddy_exe = exe.trim().to_string();
+    }
+    if let Some(port) = patch.cdp_port {
+        if port > 0 {
+            config.cdp_port = port;
+        }
     }
     crate::store::write_config(inner, &config)?;
     if let Ok(mut cache) = inner.exe_cache.lock() {
@@ -240,8 +338,21 @@ pub async fn reveal(state: State<'_, AppState>) -> Result<OkResult, CmdError> {
 }
 
 #[tauri::command]
-pub async fn restart_workbuddy(state: State<'_, AppState>) -> Result<RestartResult, CmdError> {
+pub async fn restart_workbuddy(
+    state: State<'_, AppState>,
+    port: Option<u16>,
+) -> Result<RestartResult, CmdError> {
     let inner = state.inner();
+    // 界面上刚填的端口优先：先落盘，再按它重启，避免「改了端口但重启还是旧端口」
+    if let Some(port) = port {
+        if port > 0 {
+            let mut config = crate::store::read_config(inner);
+            if config.cdp_port != port {
+                config.cdp_port = port;
+                crate::store::write_config(inner, &config)?;
+            }
+        }
+    }
     let (ok, port, pid) = crate::env::restart(inner).await?;
     Ok(RestartResult { ok, port, pid })
 }

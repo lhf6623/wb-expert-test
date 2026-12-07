@@ -10,6 +10,18 @@ use crate::state::{AppState, ExeCache, ProbeCache};
 const PROBE_TTL_MS: u128 = 3000;
 const EXE_TTL_MS: u128 = 30_000;
 const LAUNCH_WAIT_SECS: u64 = 45;
+/// 关掉 WorkBuddy 后最多等这么久，确认进程真的退干净再启动新实例
+const KILL_WAIT_SECS: u64 = 10;
+
+/// WorkBuddy 主程序（Electron）的进程名。
+///
+/// 5.12 起安装目录根下的 `WorkBuddy.exe` 只是启动器，真正开窗口、接调试端口的
+/// 是 `versions/<版本>/WorkBuddy-app.exe`。更新服务（WorkBuddyUpdateService）、
+/// 远程服务（Workbuddy Remote Service）、卸载程序都不算主程序，不能一起关掉。
+fn is_main_process_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(lower.as_str(), "workbuddy" | "workbuddy.exe" | "workbuddy-app" | "workbuddy-app.exe")
+}
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -66,7 +78,7 @@ pub fn probe_process(state: &AppState) -> ProbeInfo {
     let mut found = false;
     for process in system.processes().values() {
         let name = process.name().to_string_lossy();
-        if name.eq_ignore_ascii_case("WorkBuddy.exe") || name.eq_ignore_ascii_case("WorkBuddy") {
+        if is_main_process_name(&name) {
             found = true;
             break;
         }
@@ -88,7 +100,7 @@ fn process_exe_path() -> Option<String> {
     let system = sysinfo::System::new_all();
     for process in system.processes().values() {
         let name = process.name().to_string_lossy();
-        if name.eq_ignore_ascii_case("WorkBuddy.exe") || name.eq_ignore_ascii_case("WorkBuddy") {
+        if is_main_process_name(&name) {
             if let Some(exe) = process.exe() {
                 return Some(exe.to_string_lossy().to_string());
             }
@@ -103,7 +115,9 @@ fn is_workbuddy_exe(path: &str) -> bool {
     }
     let file = Path::new(path);
     let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    name.ends_with("workbuddy.exe") && file.exists()
+    // 根目录的启动器和 versions/<版本> 下的 WorkBuddy-app.exe 都算
+    // （手动「浏览…」也可能选到后者）
+    matches!(name.as_str(), "workbuddy.exe" | "workbuddy-app.exe") && file.exists()
 }
 
 #[cfg(windows)]
@@ -213,7 +227,7 @@ fn workbuddy_pids() -> Vec<u32> {
         .iter()
         .filter(|(_, process)| {
             let name = process.name().to_string_lossy();
-            name.eq_ignore_ascii_case("WorkBuddy.exe") || name.eq_ignore_ascii_case("WorkBuddy")
+            is_main_process_name(&name)
         })
         .map(|(pid, _)| pid.as_u32())
         .collect()
@@ -646,16 +660,69 @@ pub fn launch_workbuddy(exe: &str, port: u16) -> Result<u32, CmdError> {
     Ok(child.id())
 }
 
-pub fn kill_workbuddy() {
+/// 结束一个进程（连同它的子进程）。
+///
+/// 用 PID 而不是 `taskkill /IM WorkBuddy.exe`：5.12 起真正在跑的是
+/// `WorkBuddy-app.exe`，按旧进程名杀只会「成功退出」但一个进程都没关掉。
+fn taskkill_pid(pid: u32) {
+    let pid_arg = pid.to_string();
     let mut command = Command::new("taskkill");
     command
-        .args(["/IM", "WorkBuddy.exe", "/F"])
+        .args(["/F", "/T", "/PID", &pid_arg])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
     let _ = command.status();
+}
+
+async fn wait_processes_gone(timeout: Duration) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        if workbuddy_pids().is_empty() {
+            return true;
+        }
+        if start.elapsed() >= timeout {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// 关掉所有正在运行的 WorkBuddy，并等到进程真的退出。
+///
+/// 必须等进程退干净：旧实例还在时启动新实例，启动器会走单实例逻辑把参数转给
+/// 旧实例然后自己退出，新端口永远起不来——表现就是「切换端口必须手动关掉
+/// WorkBuddy 再点重启才连得上」。
+pub async fn kill_workbuddy() -> Result<(), CmdError> {
+    let mut pids = workbuddy_pids();
+    if pids.is_empty() {
+        return Ok(());
+    }
+
+    // 两轮：第一轮正常关，第二轮兜底追上刚重启/刚拉起的子进程
+    for _ in 0..2 {
+        for pid in &pids {
+            taskkill_pid(*pid);
+        }
+        if wait_processes_gone(Duration::from_secs(KILL_WAIT_SECS)).await {
+            crate::append_log(&format!("[restart] 已关闭 WorkBuddy：pids={pids:?}"));
+            return Ok(());
+        }
+        pids = workbuddy_pids();
+        if pids.is_empty() {
+            return Ok(());
+        }
+    }
+
+    Err(CmdError::new(
+        "KILL_FAILED",
+        format!(
+            "关不掉正在运行的 WorkBuddy（进程 {} 还在）。如果是用管理员身份启动的，请手动关闭后再点「重启 WorkBuddy」。",
+            pids.iter().map(|pid| pid.to_string()).collect::<Vec<_>>().join("、")
+        ),
+    ))
 }
 
 pub async fn wait_port(port: u16, timeout: Duration) -> bool {
@@ -677,11 +744,43 @@ pub async fn restart(state: &AppState) -> Result<(bool, u16, u32), CmdError> {
         return Err(CmdError::new("NEED_EXE", "没有找到 WorkBuddy 的安装位置"));
     }
 
-    kill_workbuddy();
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    crate::append_log(&format!("[restart] 用端口 {port} 重启 WorkBuddy：{exe}"));
+    kill_workbuddy().await?;
+    // 进程退出后再多给半秒，让调试端口和单实例锁彻底释放
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let pid = launch_workbuddy(&exe, port)?;
     let ok = wait_port(port, Duration::from_secs(LAUNCH_WAIT_SECS)).await;
+    crate::append_log(&format!(
+        "[restart] pid={pid} 端口 {port} {}",
+        if ok { "已就绪" } else { "未就绪" }
+    ));
     Ok((ok, port, pid))
+}
+
+#[cfg(test)]
+mod process_tests {
+    use super::is_main_process_name;
+
+    #[test]
+    fn recognizes_launcher_and_versioned_app() {
+        for name in
+            ["WorkBuddy.exe", "WorkBuddy", "WorkBuddy-app.exe", "workbuddy-app.exe", "WORKBUDDY-APP.EXE"]
+        {
+            assert!(is_main_process_name(name), "{name} 应该算 WorkBuddy 主程序");
+        }
+    }
+
+    #[test]
+    fn ignores_services_and_uninstaller() {
+        for name in [
+            "WorkBuddyUpdateService.exe",
+            "Workbuddy Remote Service.exe",
+            "Uninstall WorkBuddy.exe",
+            "WorkBuddy-Expert-Lab.exe",
+        ] {
+            assert!(!is_main_process_name(name), "{name} 不该被当成 WorkBuddy 主程序");
+        }
+    }
 }
 
 #[cfg(all(test, windows))]

@@ -17,7 +17,7 @@
 3. 点开专家卡片 → 点「召唤」
 4. 清掉召唤时预填的默认提示词，换成你的测试语句
 5. 点「发送」→ 等生成结束
-6. 取回回答并存档，同时截图留证
+6. 取回回答并存档
 
 几个关键细节：
 
@@ -65,7 +65,7 @@
       auto_loop.rs           自动循环（间隔排期 / 失败保护 / 补跑）
       env.rs                 环境探测、exe 定位、启动/重启 WorkBuddy
       commands.rs            Tauri 命令（前端 invoke 的入口）
-      store.rs               记录与配置持久化 + 截图清理
+      store.rs               记录与配置持久化
       experts.rs             读取本地已安装专家
     config.json              默认配置（首次运行写入用户目录）
 
@@ -73,8 +73,7 @@
 
     %APPDATA%\cn.wbtest.expertlab\
       config.json        配置：专家名、常用语句、exe 路径、cdpPort、timeoutSec
-      data\runs.json     测试记录（最多保留 200 条）
-      data\shots\        截图（最多保留 200 张，删记录时一起删）
+      data\runs.json     测试记录（最多保留 1000 条；列表每次加载 50 条）
       app.log            启动/崩溃日志（GUI 程序没有控制台，崩溃看这里）
 
 默认位置可以用环境变量覆盖（便携、隔离测试）：
@@ -120,6 +119,9 @@
 
 **提示「自动化通道未开启」**
 WorkBuddy 不是用调试端口启动的。点应用里的「重启 WorkBuddy」，或双击 启动WorkBuddy-自动化版.cmd。
+
+**换了调试端口，点重启后连不上？**
+不用先手动关 WorkBuddy：改好端口直接点「重启 WorkBuddy」，它会先结束正在运行的 WorkBuddy（等进程真正退出）再按新端口启动。如果提示关不掉，通常是 WorkBuddy 以管理员权限启动的，手动关一次再点重启即可。
 
 **提示「没找到 WorkBuddy」**
 路径没有写死。应用按这个顺序找，取第一个真实存在的：

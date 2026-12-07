@@ -25,8 +25,6 @@ pub struct Run {
     #[serde(default)]
     pub conversation: String,
     #[serde(default)]
-    pub shot: String,
-    #[serde(default)]
     pub stage: Option<String>,
     #[serde(default)]
     pub logs: Option<Vec<String>>,
@@ -145,12 +143,14 @@ impl Default for AppConfig {
 
 /// 前端 save_config 的补丁：只带要改的字段
 #[derive(Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct ConfigPatch {
     pub expert: Option<String>,
     pub experts: Option<Vec<String>>,
     pub prompts: Option<Vec<String>>,
     pub workbuddy_exe: Option<String>,
+    /// 只改端口时用（配置图里输入的调试端口）
+    pub cdp_port: Option<u16>,
 }
 
 #[derive(Serialize, Clone, Debug)]

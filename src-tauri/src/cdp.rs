@@ -147,6 +147,8 @@ mod tests {
 /// 探测调试端口是否可用，返回页面标题
 pub async fn probe_page_title(port: u16) -> Option<String> {
     let client = reqwest::Client::builder()
+        // 本机直连：开了代理也不能走代理
+        .no_proxy()
         .timeout(Duration::from_millis(2500))
         .build()
         .ok()?;
@@ -166,6 +168,7 @@ pub async fn probe_page_title(port: u16) -> Option<String> {
 impl Client {
     pub async fn connect(port: u16) -> Result<Self, String> {
         let http = reqwest::Client::builder()
+            .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|e| e.to_string())?;

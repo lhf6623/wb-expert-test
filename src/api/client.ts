@@ -6,6 +6,7 @@ import type {
   EnvInfo,
   LoopInput,
   LoopState,
+  PortTestResult,
   Run,
   RunTestInput,
 } from './types'
@@ -72,7 +73,9 @@ export const api = {
 
   setLoop: (input: LoopInput) => call<{ ok: boolean; loop: LoopState }>('set_loop', { input }),
 
-  restart: () => call<RestartOutcome>('restart_workbuddy'),
+  testPort: (port: number) => call<PortTestResult>('test_port', { port }),
+
+  restart: (port?: number) => call<RestartOutcome>('restart_workbuddy', { port: port ?? null }),
   reveal: () => call<{ ok: boolean }>('reveal'),
   detectExe: () => call<DetectOutcome>('detect_exe'),
   pickExe: () => call<PickOutcome>('pick_exe'),

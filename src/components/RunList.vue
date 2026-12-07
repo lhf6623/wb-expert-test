@@ -1,26 +1,52 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import type { Run } from '@/api/types'
 import RunCard from './RunCard.vue'
 
-defineProps<{ runs: Run[] }>()
+const props = defineProps<{ runs: Run[] }>()
 
 const emit = defineEmits<{
   remove: [id: string]
   copyPrompt: [text: string]
   copyAnswer: [run: Run]
 }>()
+
+/** 一次最多渲染这么多条，避免记录多了以后一次铺开卡顿 */
+const PAGE_SIZE = 50
+
+const visibleCount = ref(PAGE_SIZE)
+
+const shownRuns = computed(() => props.runs.slice(0, visibleCount.value))
+const remaining = computed(() => Math.max(0, props.runs.length - visibleCount.value))
+const nextBatch = computed(() => Math.min(PAGE_SIZE, remaining.value))
+
+function showMore() {
+  visibleCount.value += PAGE_SIZE
+}
+
+function collapse() {
+  visibleCount.value = PAGE_SIZE
+}
 </script>
 
 <template>
   <div v-if="runs.length" class="runs">
     <RunCard
-      v-for="run in runs"
+      v-for="run in shownRuns"
       :key="run.id"
       :run="run"
       @remove="emit('remove', $event)"
       @copy-prompt="emit('copyPrompt', $event)"
       @copy-answer="emit('copyAnswer', $event)"
     />
+
+    <div v-if="runs.length > PAGE_SIZE" class="more">
+      <span class="muted">已显示 {{ shownRuns.length }} / {{ runs.length }} 条</span>
+      <button v-if="remaining" class="btn small" type="button" @click="showMore">
+        再显示 {{ nextBatch }} 条
+      </button>
+      <button v-else class="btn ghost small" type="button" @click="collapse">收起</button>
+    </div>
   </div>
   <div v-else class="empty">
     <div class="empty-mark">◎</div>
@@ -58,6 +84,15 @@ const emit = defineEmits<{
 
 .runs > .run-card {
   flex: 0 0 auto;
+}
+
+.more {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 0 4px;
 }
 
 .empty {

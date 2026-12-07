@@ -580,7 +580,7 @@ pub async fn run(
     Ok(Outcome { answer, conversation: conversation.chars().take(80).collect() })
 }
 
-/// 一轮测试的完整生命周期：跑自动化 + 落盘结果 + 截图 + 复位状态
+/// 一轮测试的完整生命周期：跑自动化 + 落盘结果 + 复位状态
 pub async fn execute(
     state: &AppState,
     run_id: &str,
@@ -598,7 +598,6 @@ pub async fn execute(
             .with_hint("WorkBuddy 可能卡住了：可以点「取消」，再手动看一眼 WorkBuddy 的状态")),
     };
 
-    let shot = capture_screenshot(state, run_id, port).await;
     let elapsed = started.elapsed().as_millis() as i64;
 
     let summary = match outcome {
@@ -614,9 +613,6 @@ pub async fn execute(
                 run.step = "done".into();
                 run.step_text = "完成".into();
                 run.stage = None;
-                if !shot.is_empty() {
-                    run.shot = shot.clone();
-                }
             });
             store::append_log(
                 state,
@@ -637,9 +633,6 @@ pub async fn execute(
                 run.finished_at = Some(store::now_ms());
                 run.ms = 0;
                 run.stage = None;
-                if !shot.is_empty() {
-                    run.shot = shot.clone();
-                }
             });
             RunSummary { status: "error".into(), error: message }
         }
@@ -649,23 +642,6 @@ pub async fn execute(
     // busy / abort 由调用方（单次命令、批次、自动循环）负责收尾，
     // 这样一批多个专家之间不会把 busy 放掉
     summary
-}
-
-async fn capture_screenshot(state: &AppState, run_id: &str, port: u16) -> String {
-    let Ok(client) = Client::connect(port).await else { return String::new() };
-    let _ = client.send("Page.enable", json!({}), 10000).await;
-    let Ok(result) = client.send("Page.captureScreenshot", json!({ "format": "png" }), 30000).await else {
-        return String::new();
-    };
-    let Some(data) = result.get("data").and_then(|v| v.as_str()) else { return String::new() };
-    let Ok(bytes) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data) else {
-        return String::new();
-    };
-    let file = format!("{run_id}.png");
-    if std::fs::write(state.shot_dir.join(&file), &bytes).is_err() {
-        return String::new();
-    }
-    format!("/shots/{file}")
 }
 
 pub fn new_run_id() -> String {
@@ -709,7 +685,6 @@ pub fn new_run_with_batch(expert: &str, prompt: &str, batch: Option<(&str, u32, 
         error: String::new(),
         hint: String::new(),
         conversation: String::new(),
-        shot: String::new(),
         stage: None,
         logs: Some(Vec::new()),
         batch_id: batch.map(|(id, _, _)| id.to_string()),

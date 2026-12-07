@@ -20,8 +20,6 @@ export interface Run {
   error: string
   hint: string
   conversation: string
-  /** 截图地址，如 /shots/xxx.png */
-  shot: string
   /** 批次信息：一次「开始测试」跑多个专家时共享同一个 batchId */
   batchId?: string | null
   batchIndex?: number | null
@@ -79,6 +77,19 @@ export interface AppConfig {
   experts: string[]
   prompts: string[]
   workbuddyExe: string
+  /** WorkBuddy 的 CDP 调试端口（默认 9333） */
+  cdpPort: number
+  timeoutSec?: number
+}
+
+/** 端口连通性测试结果 */
+export interface PortTestResult {
+  ok: boolean
+  port: number
+  browser: string
+  title: string
+  error: string
+  env?: EnvInfo | null
 }
 
 /** GET /api/state 的完整响应 */

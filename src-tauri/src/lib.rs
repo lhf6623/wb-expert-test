@@ -129,6 +129,7 @@ pub fn run() {
             commands::get_state,
             commands::remove_run,
             commands::save_config,
+            commands::test_port,
             commands::detect_exe,
             commands::pick_exe,
             commands::reveal,
@@ -149,7 +150,6 @@ pub fn run() {
                 .unwrap_or_else(|_| app_data.join("config.json"));
 
             std::fs::create_dir_all(&data_dir)?;
-            std::fs::create_dir_all(data_dir.join("shots"))?;
             if let Some(parent) = config_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -163,7 +163,7 @@ pub fn run() {
                 store::write_config(&app_state, &store::default_config())?;
             }
 
-            // 上次异常退出残留的「运行中」标成中断，并顺带清掉孤儿截图
+            // 上次异常退出残留的「运行中」标成中断，再落盘一次（旧 runs.json 里的 shot 字段会被重写掉）
             if let Ok(mut runs) = app_state.runs.lock() {
                 *runs = store::load_runs(&app_state.runs_path);
             }

@@ -8,8 +8,16 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Test-Port {
-    try { $null = Invoke-WebRequest "http://127.0.0.1:$Port/json/list" -TimeoutSec 2 -UseBasicParsing; return $true }
-    catch { return $false }
+    try {
+        # 直连 127.0.0.1 并绕开系统代理：开了代理时 Invoke-WebRequest 会超时，
+        # 明明端口通着也会被当成没开，白白重启一次 WorkBuddy
+        $request = [System.Net.WebRequest]::Create("http://127.0.0.1:$Port/json/list")
+        $request.Proxy = $null
+        $request.Timeout = 2000
+        $response = $request.GetResponse()
+        $response.Close()
+        return $true
+    } catch { return $false }
 }
 
 function Find-WorkBuddy {
@@ -32,11 +40,15 @@ function Find-WorkBuddy {
     if ($x86) { $candidates += (Join-Path $x86 'WorkBuddy\WorkBuddy.exe') }
     if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\WorkBuddy\WorkBuddy.exe') }
 
-    $running = Get-Process -Name 'WorkBuddy*' -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+    # 5.12 起真正在跑的是 WorkBuddy-app.exe（根目录的 WorkBuddy.exe 只是启动器）
+    $running = Get-Process -Name 'WorkBuddy', 'WorkBuddy-app' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path } | Select-Object -First 1
     if ($running) { $candidates += $running.Path }
 
     foreach ($path in $candidates) {
-        if ($path -and ($path -like '*WorkBuddy.exe') -and (Test-Path -LiteralPath $path)) { return $path }
+        if (-not $path) { continue }
+        $leaf = Split-Path -Leaf $path
+        if (($leaf -eq 'WorkBuddy.exe' -or $leaf -eq 'WorkBuddy-app.exe') -and (Test-Path -LiteralPath $path)) { return $path }
     }
     return $null
 }
@@ -57,11 +69,18 @@ if (Test-Port) {
     exit 0
 }
 
-$running = Get-Process -Name 'WorkBuddy' -ErrorAction SilentlyContinue
-if ($running) {
+$mainNames = @('WorkBuddy', 'WorkBuddy-app')
+$running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $mainNames -contains $_.ProcessName })
+if ($running.Count -gt 0) {
     Write-Output '正在重启 WorkBuddy 以开启自动化通道…'
     $running | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 3
+    # 等进程真正退出：旧实例没退干净时，新实例会被单实例逻辑转给旧实例，新端口起不来
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline) {
+        $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $mainNames -contains $_.ProcessName })
+        if ($left.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 200
+    }
 }
 
 # 关键：清掉这个变量，否则 Electron 会当成 node 运行，界面一闪就退

@@ -27,7 +27,7 @@ const EMPTY_ENV: EnvInfo = {
   installed: false,
 }
 
-const EMPTY_CONFIG: AppConfig = { expert: '', experts: [], prompts: [], workbuddyExe: '' }
+const EMPTY_CONFIG: AppConfig = { expert: '', experts: [], prompts: [], workbuddyExe: '', cdpPort: 9333 }
 
 const EMPTY_LOOP: LoopState = {
   enabled: false,
@@ -142,8 +142,8 @@ function createAppState() {
     await refresh()
   }
 
-  async function restartWorkBuddy() {
-    const res = await api.restart()
+  async function restartWorkBuddy(port?: number) {
+    const res = await api.restart(port)
     await refresh()
     return res
   }

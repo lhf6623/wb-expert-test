@@ -10,6 +10,8 @@ const props = defineProps<{
   config: AppConfig
   loop: LoopState
   isRunning: boolean
+  /** 端口测试通过才允许开始 */
+  ready: boolean
 }>()
 
 const emit = defineEmits<{
@@ -173,6 +175,9 @@ function onLoopToggle(payload: { enabled: boolean; intervalMin: number }) {
     experts: [...selected.value],
     prompt: prompt.value,
   }
+  if (loopInput.enabled && !props.ready) {
+    return emit('invalid', '先在上方测试端口，连通之后才能开自动循环')
+  }
   if (loopInput.enabled && !loopInput.experts.length) {
     return emit('invalid', '先添加至少一个专家')
   }
@@ -183,6 +188,7 @@ function onLoopToggle(payload: { enabled: boolean; intervalMin: number }) {
 }
 
 const hintText = computed(() => {
+  if (!props.ready) return '先在上方测试端口，连通之后才能开始测试'
   if (props.isRunning) return 'WorkBuddy 正在生成回复，完成后会自动取回答案…'
   const count = selected.value.length
   if (count > 1) return '会依次测试 ' + count + ' 个专家（上一个跑完再跑下一个），结果分别成记录'
@@ -270,7 +276,7 @@ const hintText = computed(() => {
 
     <div class="run-row">
       <div class="run-buttons">
-        <button class="btn primary run" :class="{ loading: isRunning }" :disabled="isRunning" @click="submit">
+        <button class="btn primary run" :class="{ loading: isRunning }" :disabled="isRunning || !ready" @click="submit">
           {{ isRunning ? '测试运行中…' : '开始测试' }}
           <span v-if="isRunning" class="spinner" />
         </button>

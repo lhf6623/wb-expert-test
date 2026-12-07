@@ -5,8 +5,7 @@ use std::path::Path;
 use crate::models::{AppConfig, CmdError, Run};
 use crate::state::AppState;
 
-pub const RUNS_LIMIT: usize = 200;
-pub const SHOTS_LIMIT: usize = 200;
+pub const RUNS_LIMIT: usize = 1000;
 
 fn err(context: &str, e: impl std::fmt::Display) -> CmdError {
     CmdError::internal(format!("{context}: {e}"))
@@ -102,7 +101,7 @@ pub fn append_log(state: &AppState, id: &str, line: impl Into<String>) {
     let _ = save_runs(state);
 }
 
-/// 写盘 + 截断 + 清理孤儿截图
+/// 写盘 + 截断（只保留最近 RUNS_LIMIT 条）
 pub fn save_runs(state: &AppState) -> Result<(), CmdError> {
     let runs = {
         let mut guard = state.runs.lock().map_err(|_| CmdError::internal("记录锁被污染"))?;
@@ -112,43 +111,5 @@ pub fn save_runs(state: &AppState) -> Result<(), CmdError> {
         guard.clone()
     };
     write_json(&state.runs_path, &runs)?;
-    prune_shots(state, &runs);
     Ok(())
-}
-
-/// 删掉不在记录里的截图，再按数量上限从旧到新删
-pub fn prune_shots(state: &AppState, runs: &[Run]) {
-    let keep: std::collections::HashSet<String> = runs
-        .iter()
-        .filter(|run| !run.shot.is_empty())
-        .filter_map(|run| {
-            Path::new(&run.shot)
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-        })
-        .collect();
-
-    let Ok(entries) = fs::read_dir(&state.shot_dir) else { return };
-    let mut files: Vec<(String, std::time::SystemTime)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !name.to_lowercase().ends_with(".png") {
-                return None;
-            }
-            let mtime = entry.metadata().ok()?.modified().ok()?;
-            Some((name, mtime))
-        })
-        .collect();
-    files.sort_by(|a, b| b.1.cmp(&a.1));
-
-    let mut kept = 0usize;
-    for (name, _) in files {
-        let orphan = !keep.contains(&name);
-        if orphan || kept >= SHOTS_LIMIT {
-            let _ = fs::remove_file(state.shot_dir.join(&name));
-            continue;
-        }
-        kept += 1;
-    }
 }
