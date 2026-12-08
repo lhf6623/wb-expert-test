@@ -24,6 +24,8 @@ export interface Run {
   batchId?: string | null
   batchIndex?: number | null
   batchTotal?: number | null
+  /** 自动循环触发的轮次；手动测试没有（「已跑 N 轮」的统计落在记录里） */
+  loopRound?: number | null
   /** 实时阶段文案，如「已完成 18s」 */
   stage?: string
   logs?: string[]

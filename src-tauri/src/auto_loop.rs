@@ -217,14 +217,16 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
         let total = experts.len() as u32;
         let batch_id = crate::automation::new_run_id();
 
-        {
+        // 轮次同时写进这一批的运行记录里，界面左侧不再显示「已跑 N 轮」这种临时数字
+        let round = {
             let Ok(mut inner) = state.loop_state.lock() else { return };
             inner.pending = false;
             inner.count += 1;
             inner.last_trigger_at = store::now_ms();
             inner.next_run_at = 0;
             inner.note = format!("第 {} 轮（{} 个专家，{}）", inner.count, total, reason);
-        }
+            inner.count
+        };
 
         state.abort.store(false, Ordering::SeqCst);
         crate::sync_tray(&app);
@@ -235,9 +237,16 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
         let batch = batch_id.clone();
         tauri::async_runtime::spawn(async move {
             let app_state = handle.state::<AppState>();
-            let summary =
-                crate::automation::execute_batch(app_state.inner(), &names, &prompt_for_task, port, timeout_ms, &batch)
-                    .await;
+            let summary = crate::automation::execute_batch(
+                app_state.inner(),
+                &names,
+                &prompt_for_task,
+                port,
+                timeout_ms,
+                &batch,
+                Some((round, reason)),
+            )
+            .await;
             app_state.inner().busy.store(false, Ordering::SeqCst);
             app_state.inner().abort.store(false, Ordering::SeqCst);
             let _ = store::save_runs(app_state.inner());

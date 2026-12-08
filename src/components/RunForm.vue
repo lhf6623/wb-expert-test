@@ -187,13 +187,10 @@ function onLoopToggle(payload: { enabled: boolean; intervalMin: number }) {
   emit('setLoop', loopInput)
 }
 
-const hintText = computed(() => {
-  if (!props.ready) return '先在上方测试端口，连通之后才能开始测试'
-  if (props.isRunning) return 'WorkBuddy 正在生成回复，完成后会自动取回答案…'
-  const count = selected.value.length
-  if (count > 1) return '会依次测试 ' + count + ' 个专家（上一个跑完再跑下一个），结果分别成记录'
-  return '会在 WorkBuddy 里新开一个对话，结果同时显示在右侧（Ctrl/⌘ + Enter 快捷发送）'
-})
+// 只有「不能点」时才需要一句提示；运行进度右栏已经在显示，这里不再重复
+const hintText = computed(() =>
+  props.ready ? '' : '先在上方测试端口，连通之后才能开始测试',
+)
 </script>
 
 <template>
@@ -276,7 +273,17 @@ const hintText = computed(() => {
 
     <div class="run-row">
       <div class="run-buttons">
-        <button class="btn primary run" :class="{ loading: isRunning }" :disabled="isRunning || !ready" @click="submit">
+        <button
+          class="btn primary run"
+          :class="{ loading: isRunning }"
+          :title="
+            isRunning
+              ? 'WorkBuddy 正在生成回复，完成后自动取回答案'
+              : 'Ctrl/⌘ + Enter 也可以发送；有多个专家时按顺序逐个测试'
+          "
+          :disabled="isRunning || !ready"
+          @click="submit"
+        >
           {{ isRunning ? '测试运行中…' : '开始测试' }}
           <span v-if="isRunning" class="spinner" />
         </button>
@@ -284,7 +291,7 @@ const hintText = computed(() => {
           取消
         </button>
       </div>
-      <span class="hint">{{ hintText }}</span>
+      <span v-if="hintText" class="hint">{{ hintText }}</span>
     </div>
 
     <AutoLoopPanel :loop="loop" @toggle="onLoopToggle" />
@@ -298,7 +305,12 @@ const hintText = computed(() => {
   gap: 14px;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  /* 窗口压得很矮时宁可整列滚动，也不要把底部按钮/循环开关挤掉 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .field {

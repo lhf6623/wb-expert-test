@@ -37,6 +37,13 @@ const runningText = computed(() => {
       <div class="run-title">{{ run.expert }}</div>
       <span class="badge" :class="badge.cls">{{ badge.text }}</span>
       <span v-if="run.batchTotal" class="batch">批次 {{ run.batchIndex }}/{{ run.batchTotal }}</span>
+      <span
+        v-if="run.loopRound"
+        class="batch loop"
+        :title="'自动循环第 ' + run.loopRound + ' 轮触发' + (run.auto ? '：' + run.auto : '')"
+      >
+        自动 · 第 {{ run.loopRound }} 轮
+      </span>
       <div class="run-meta">
         <span>{{ formatTime(run.startedAt) }}</span>
         <template v-if="duration">
@@ -173,6 +180,12 @@ const runningText = computed(() => {
   border-radius: 999px;
   padding: 1px 7px;
   white-space: nowrap;
+}
+
+.batch.loop {
+  color: #0f8d5d;
+  border-color: #b7e7d2;
+  background: #f0fbf6;
 }
 
 .run-meta {
@@ -332,6 +345,12 @@ const runningText = computed(() => {
   .run-head {
     background: #1f232b;
     border-color: #2a2f38;
+  }
+
+  .batch.loop {
+    color: #4ade80;
+    border-color: #1f6b4d;
+    background: #122a20;
   }
 
   .q-text {

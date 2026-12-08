@@ -24,7 +24,7 @@ const count = computed(() => props.prompts.length)
     </div>
 
     <div class="chips">
-      <span v-if="!count" class="muted">还没有常用语句，写好一条后点右上角保存。</span>
+      <span v-if="!count" class="muted">还没有常用语句</span>
       <div v-for="prompt in prompts" :key="prompt" class="chip-row">
         <button class="chip" type="button" :title="prompt" @click="emit('select', prompt)">
           {{ prompt }}

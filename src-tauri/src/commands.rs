@@ -395,7 +395,8 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunB
         let app_state = handle.state::<AppState>();
         let state_inner = app_state.inner();
         let summary =
-            crate::automation::execute_batch(state_inner, &names, &prompt_for_task, port, timeout_ms, &batch).await;
+            crate::automation::execute_batch(state_inner, &names, &prompt_for_task, port, timeout_ms, &batch, None)
+                .await;
         // 整批结束才释放 busy / 取消标记
         state_inner.busy.store(false, Ordering::SeqCst);
         state_inner.abort.store(false, Ordering::SeqCst);

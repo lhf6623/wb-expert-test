@@ -666,15 +666,21 @@ pub fn ensure_busy(state: &AppState) -> Result<(), CmdError> {
 }
 
 pub fn new_run(expert: &str, prompt: &str) -> Run {
-    new_run_with_batch(expert, prompt, None)
+    new_run_with_batch(expert, prompt, None, None)
 }
 
-pub fn new_run_with_batch(expert: &str, prompt: &str, batch: Option<(&str, u32, u32)>) -> Run {
+/// loop_origin: (自动循环第几轮, 触发原因)；手动测试传 None
+pub fn new_run_with_batch(
+    expert: &str,
+    prompt: &str,
+    batch: Option<(&str, u32, u32)>,
+    loop_origin: Option<(u32, &str)>,
+) -> Run {
     Run {
         id: new_run_id(),
         expert: expert.to_string(),
         prompt: prompt.to_string(),
-        auto: String::new(),
+        auto: loop_origin.map(|(_, reason)| reason.to_string()).unwrap_or_default(),
         status: "running".into(),
         step: "connect".into(),
         step_text: step_text("connect").to_string(),
@@ -690,6 +696,7 @@ pub fn new_run_with_batch(expert: &str, prompt: &str, batch: Option<(&str, u32, 
         batch_id: batch.map(|(id, _, _)| id.to_string()),
         batch_index: batch.map(|(_, index, _)| index),
         batch_total: batch.map(|(_, _, total)| total),
+        loop_round: loop_origin.map(|(round, _)| round),
     }
 }
 
@@ -711,6 +718,7 @@ pub async fn execute_batch(
     port: u16,
     timeout_ms: u64,
     batch_id: &str,
+    loop_origin: Option<(u32, &str)>,
 ) -> BatchSummary {
     let total = experts.len() as u32;
     let mut summary = BatchSummary { total, succeeded: 0, failed: 0, aborted: false, last_error: String::new() };
@@ -721,7 +729,12 @@ pub async fn execute_batch(
             break;
         }
 
-        let run = new_run_with_batch(expert, prompt, Some((batch_id, index as u32 + 1, total)));
+        let run = new_run_with_batch(
+            expert,
+            prompt,
+            Some((batch_id, index as u32 + 1, total)),
+            loop_origin,
+        );
         let run_id = run.id.clone();
         if let Ok(mut runs) = state.runs.lock() {
             runs.insert(0, run);

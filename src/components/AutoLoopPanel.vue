@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import type { LoopState } from '@/api/types'
-import { formatAgo } from '@/utils/format'
 
 const props = defineProps<{ loop: LoopState }>()
 
@@ -47,15 +46,16 @@ const countdown = computed(() => {
   return '下次 ' + (minutes ? minutes + ' 分 ' : '') + (left % 60) + ' 秒后'
 })
 
+// 后端 note 里只有「失败 / 停止 / 暂停」这类需要用户知道的消息才上屏，其余只做悬停提示
+const problemNote = computed(() =>
+  /失败|停止|暂停|没有|错误|异常/.test(props.loop.note) ? props.loop.note : '',
+)
+
+// 「已跑 N 轮」这类统计落在右侧记录里（卡片上的「自动 · 第 N 轮」），
+// 左边只留「下一次什么时候跑」和真正需要提醒的异常，不再显示临时数字
 const statusText = computed(() => {
-  const loop = props.loop
-  if (!loop.enabled) return '未开启：打开后每隔指定分钟数自己跑一轮，不用点按钮'
-  const parts = ['每 ' + (loop.intervalMin || 5) + ' 分钟跑一轮']
-  if (countdown.value) parts.push(countdown.value)
-  if (loop.count) parts.push('已跑 ' + loop.count + ' 轮')
-  if (loop.lastTriggerAt) parts.push('上次 ' + formatAgo(loop.lastTriggerAt))
-  if (loop.note) parts.push(loop.note)
-  return parts.join(' · ')
+  if (problemNote.value) return problemNote.value
+  return props.loop.enabled ? countdown.value : ''
 })
 </script>
 
@@ -76,8 +76,20 @@ const statusText = computed(() => {
       />
       <span class="auto-label">分钟一轮</span>
     </div>
-    <div class="auto-status">{{ statusText }}</div>
-    <div class="auto-hint">关闭窗口不会停：会收进系统托盘继续跑，点托盘图标或再点一次应用即可恢复</div>
+    <div
+      v-if="statusText"
+      class="auto-status"
+      :class="{ warn: problemNote }"
+      :title="loop.note || undefined"
+    >
+      {{ statusText }}
+    </div>
+    <div
+      class="auto-hint"
+      title="关闭窗口不会停：会收进系统托盘继续跑，点托盘图标或再点一次应用即可恢复"
+    >
+      关窗口后在托盘继续跑
+    </div>
   </div>
 </template>
 
@@ -127,6 +139,10 @@ const statusText = computed(() => {
 
 .auto-box.on .auto-status {
   color: #0f8d5d;
+}
+
+.auto-status.warn {
+  color: var(--warn);
 }
 
 .auto-hint {

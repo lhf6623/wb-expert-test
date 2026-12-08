@@ -35,6 +35,10 @@ pub struct Run {
     pub batch_index: Option<u32>,
     #[serde(default)]
     pub batch_total: Option<u32>,
+    /// 自动循环触发的轮次（手动测试为 None）。
+    /// 「已跑 N 轮」这类统计落在记录里，界面不再显示临时数字。
+    #[serde(default)]
+    pub loop_round: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
