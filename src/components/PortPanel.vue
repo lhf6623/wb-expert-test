@@ -15,11 +15,11 @@ const emit = defineEmits<{
 const port = defineModel<string>('port', { required: true })
 
 const stateText = computed(() => {
-  if (props.restarting) return '正在重启 WorkBuddy…'
-  if (props.env.cdp) return 'WorkBuddy 已连接 · ' + props.env.port
-  if (props.env.running) return 'WorkBuddy 已启动 · 通道未开'
-  if (!props.env.installed) return '未找到 WorkBuddy'
-  return 'WorkBuddy 未启动'
+  if (props.restarting) return '重启中…'
+  if (props.env.cdp) return '已连接'
+  if (props.env.running) return '通道未开'
+  if (!props.env.installed) return '未找到'
+  return '未启动'
 })
 
 const stateClass = computed(() => {
@@ -27,19 +27,31 @@ const stateClass = computed(() => {
   if (props.env.cdp) return 'ok'
   // 进程在、只是没开调试端口：给黄色警告，不要用红色当成故障
   if (props.env.running) return 'warn'
-  return 'bad'
+  // 没安装是真的没法跑；没启动只是还没开，用中性灰
+  if (!props.env.installed) return 'bad'
+  return 'idle'
 })
 
 const statusTitle = computed(() => {
   const bits: string[] = []
+  if (props.restarting) {
+    bits.push('正在重启 WorkBuddy…')
+  } else if (props.env.cdp) {
+    bits.push('WorkBuddy 自动化通道在线（端口 ' + props.env.port + '）')
+  } else if (!props.env.installed) {
+    bits.push('没找到 WorkBuddy.exe')
+  } else if (!props.env.running) {
+    bits.push('WorkBuddy 没在运行')
+  } else {
+    bits.push('WorkBuddy 在运行，但自动化通道没开（需要带调试端口重启）')
+  }
   if (props.env.appTitle) bits.push('页面：' + props.env.appTitle)
-  if (props.env.cdp) bits.push('调试端口 ' + props.env.port + ' 在线')
   const probe = props.env.probe
   if (probe?.via) bits.push('判断依据：' + (probe.via === 'cdp' ? '调试端口在线' : probe.via))
   if (probe?.process === false) bits.push('进程探测未命中')
   if (probe?.conclusive === false) bits.push('进程探测不可用')
   if (probe?.errors?.length) bits.push(...probe.errors.slice(0, 3))
-  return bits.length ? bits.join('\n') : 'WorkBuddy 连接状态'
+  return bits.join('\n')
 })
 
 const portNumber = computed<number | null>(() => {
@@ -59,7 +71,7 @@ const restartTitle = computed(() => {
   )
 })
 
-const portHint = '端口范围 1–65535，只连 127.0.0.1。改完端口直接点「重启 WorkBuddy」，会先关掉当前实例再按新端口启动。'
+const portHint = '端口范围 1–65535，只连 127.0.0.1。改完端口直接点「重启」，会先关掉当前实例再按新端口启动。'
 
 /** 只留数字、去掉多余前导 0、最多 5 位；5 位时超出范围的直接收到 65535 */
 function cleanPort(value: string): string {
@@ -99,12 +111,13 @@ function onPortEnter(event: KeyboardEvent) {
 
 <template>
   <div class="connect">
-    <span class="connect-status" :class="stateClass" :title="statusTitle">
-      <i class="connect-dot" aria-hidden="true" />
-      <span class="connect-text">{{ stateText }}</span>
+    <span class="connect-app-group" :title="statusTitle">
+      <span class="connect-app">WorkBuddy</span>
+      <span class="connect-status" :class="stateClass">
+        <i class="connect-dot" aria-hidden="true" />
+        <span class="connect-text">{{ stateText }}</span>
+      </span>
     </span>
-
-    <span class="connect-sep" aria-hidden="true" />
 
     <label
       class="port-field"
@@ -124,7 +137,7 @@ function onPortEnter(event: KeyboardEvent) {
         spellcheck="false"
         placeholder="9333"
         :aria-invalid="portInvalid || undefined"
-        :disabled="props.restarting"
+        :disabled="restarting"
         @input="onPortInput"
         @blur="onPortBlur"
         @keydown.enter.prevent="onPortEnter"
@@ -133,19 +146,20 @@ function onPortEnter(event: KeyboardEvent) {
 
     <span v-if="portInvalid" class="limit-note" title="端口范围：1 – 65535">1–65535</span>
     <span
-      v-else-if="portDirty && !props.restarting"
+      v-else-if="portDirty && !restarting"
       class="dirty-note"
-      title="端口已改，点「重启 WorkBuddy」生效"
+      title="端口已改，点「重启」生效"
     >待重启</span>
 
     <button
-      class="btn primary small connect-btn"
+      class="btn small connect-btn"
       type="button"
-      :disabled="props.restarting || !portNumber"
+      :disabled="restarting || !portNumber"
       :title="restartTitle"
+      aria-label="重启 WorkBuddy"
       @click="emit('restart')"
     >
-      {{ props.restarting ? '重启中…' : '重启 WorkBuddy' }}
+      {{ restarting ? '重启中…' : '重启' }}
     </button>
   </div>
 </template>
@@ -157,6 +171,20 @@ function onPortEnter(event: KeyboardEvent) {
   gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+.connect-app-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.connect-app {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 .connect-status {
@@ -213,16 +241,9 @@ function onPortEnter(event: KeyboardEvent) {
 }
 
 .connect-text {
-  max-width: 280px;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.connect-sep {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 20px;
-  background: var(--line);
 }
 
 .port-field {
@@ -318,7 +339,7 @@ function onPortEnter(event: KeyboardEvent) {
   }
 
   .connect-text {
-    max-width: 180px;
+    max-width: 140px;
   }
 
   .port-input {

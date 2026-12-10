@@ -57,171 +57,184 @@ const statusText = computed(() => {
   if (problemNote.value) return problemNote.value
   return props.loop.enabled ? countdown.value : ''
 })
+
+const switchTitle = computed(() =>
+  props.loop.enabled
+    ? '停止自动循环'
+    : '按间隔自动测试；关掉窗口会收进托盘继续跑',
+)
 </script>
 
 <template>
-  <div class="auto-box" :class="{ on: loop.enabled }">
-    <div class="auto-row">
-      <button class="auto-btn" :class="{ on: loop.enabled }" type="button" @click="toggle">
-        {{ loop.enabled ? '自动循环中 · 点击停止' : '开启自动循环' }}
-      </button>
-      <span class="auto-label">每</span>
+  <div class="auto" :class="{ on: loop.enabled }">
+    <span id="auto-loop-label" class="auto-title" :title="switchTitle">自动循环</span>
+
+    <button
+      class="switch"
+      type="button"
+      role="switch"
+      :aria-checked="loop.enabled"
+      aria-labelledby="auto-loop-label"
+      :title="switchTitle"
+      @click="toggle"
+    >
+      <span class="knob" aria-hidden="true" />
+    </button>
+
+    <span class="auto-every">
+      <span class="auto-unit">每</span>
       <input
         v-model.number="intervalMin"
         class="interval"
         type="number"
         min="1"
         step="1"
+        inputmode="numeric"
+        title="自动循环间隔（分钟）"
+        aria-label="自动循环间隔（分钟）"
         @change="onIntervalChange"
       />
-      <span class="auto-label">分钟一轮</span>
-    </div>
-    <div
+      <span class="auto-unit">分钟</span>
+    </span>
+
+    <span
       v-if="statusText"
       class="auto-status"
       :class="{ warn: problemNote }"
       :title="loop.note || undefined"
     >
       {{ statusText }}
-    </div>
-    <div
-      class="auto-hint"
-      title="关闭窗口不会停：会收进系统托盘继续跑，点托盘图标或再点一次应用即可恢复"
-    >
-      关窗口后在托盘继续跑
-    </div>
+    </span>
   </div>
 </template>
 
 <style scoped>
-.auto-box {
-  flex: 0 0 auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
-  background: #fafbfc;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: 0.18s ease;
-}
-
-.auto-box.on {
-  border-color: #b7e7d2;
-  background: #f0fbf6;
-}
-
-.auto-row {
+.auto {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
-.auto-label {
-  font-size: 12.5px;
+.auto-title {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
 }
 
-.interval {
-  width: 66px;
-  padding: 6px 9px;
-  font-size: 12.5px;
-  text-align: center;
+.auto.on .auto-title {
+  color: var(--ok);
+}
+
+/* 开关 */
+.switch {
+  flex: 0 0 auto;
+  position: relative;
+  width: 34px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid #c9d0da;
+  border-radius: 999px;
+  background: #dfe4eb;
+  cursor: pointer;
+  transition: 0.18s ease;
+}
+
+.switch[aria-checked='true'] {
+  background: #12a06a;
+  border-color: #12a06a;
+}
+
+.switch::after {
+  /* 视觉上只有 19px 高，命中区补到 35px，免得点不准 */
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+  border-radius: 999px;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.switch[aria-checked='true'] .knob {
+  transform: translateX(15px);
+}
+
+/* 间隔 */
+.auto-every {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
 }
 
-.auto-status {
+.auto-unit {
   font-size: 12px;
   color: var(--text-3);
-  line-height: 1.5;
+  white-space: nowrap;
 }
 
-.auto-box.on .auto-status {
-  color: #0f8d5d;
+.interval {
+  width: 46px;
+  height: 26px;
+  padding: 2px 4px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.interval::-webkit-outer-spin-button,
+.interval::-webkit-inner-spin-button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.auto-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ok);
+  line-height: 1.5;
 }
 
 .auto-status.warn {
   color: var(--warn);
 }
 
-.auto-hint {
-  font-size: 11.5px;
-  color: var(--text-3);
-  line-height: 1.45;
-  border-top: 1px dashed var(--line);
-  padding-top: 6px;
-}
-
-.auto-btn {
-  flex: 1 1 auto;
-  appearance: none;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px dashed var(--line-strong);
-  background: #fff;
-  color: var(--text-2);
-  transition: 0.18s ease;
-  white-space: nowrap;
-}
-
-.auto-btn:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-weak);
-}
-
-.auto-btn.on {
-  border: 1px solid #12a06a;
-  background: #12a06a;
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(18, 160, 106, 0.28);
-}
-
-.auto-btn.on:hover {
-  background: #0f8d5d;
-  border-color: #0f8d5d;
-  color: #fff;
-}
-
-.auto-btn.on::before {
-  content: '';
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #fff;
-  margin-right: 8px;
-  vertical-align: 1px;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
 @media (prefers-color-scheme: dark) {
-  .auto-box {
-    background: #1a1e24;
+  .switch {
+    background: #2a2f38;
+    border-color: #3a4250;
   }
 
-  .auto-box.on {
-    border-color: #1f6b4d;
-    background: #122a20;
+  .switch .knob {
+    background: #e8ebf0;
   }
 
-  .auto-btn {
-    background: #22262e;
-  }
-
-  .auto-btn.on {
+  .switch[aria-checked='true'] {
     background: #12a06a;
     border-color: #12a06a;
-  }
-
-  .auto-box.on .auto-status {
-    color: #4ade80;
   }
 }
 </style>

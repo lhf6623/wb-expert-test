@@ -7,6 +7,9 @@ pub struct Run {
     pub id: String,
     pub expert: String,
     pub prompt: String,
+    /// 这一轮实际用的模型；空 = 没指定，沿用了 WorkBuddy 当时显示的模型
+    #[serde(default)]
+    pub model: String,
     #[serde(default)]
     pub auto: String,
     pub status: String,
@@ -39,6 +42,20 @@ pub struct Run {
     /// 「已跑 N 轮」这类统计落在记录里，界面不再显示临时数字。
     #[serde(default)]
     pub loop_round: Option<u32>,
+}
+
+/// WorkBuddy 模型下拉里的一项。
+/// name 是页面上显示的名字（也是切换时用来匹配的键），credits/badge 只做展示。
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    pub name: String,
+    /// 倍率文案，如 "0.15x" / "0.00x"
+    #[serde(default)]
+    pub credits: String,
+    /// 角标文案，如 "限时免费" / "订阅优先" / "夜间折扣"
+    #[serde(default)]
+    pub badge: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -116,6 +133,12 @@ pub struct AppConfig {
     pub experts: Vec<String>,
     #[serde(default)]
     pub prompts: Vec<String>,
+    /// 要切到的模型名；空 = 不切换，沿用 WorkBuddy 当前的模型
+    #[serde(default)]
+    pub model: String,
+    /// 模型候选（「读取模型」会从 WorkBuddy 刷新这一份）
+    #[serde(default)]
+    pub models: Vec<ModelOption>,
     #[serde(default)]
     pub workbuddy_exe: String,
     #[serde(default = "default_port")]
@@ -138,6 +161,8 @@ impl Default for AppConfig {
             expert: String::new(),
             experts: Vec::new(),
             prompts: Vec::new(),
+            model: String::new(),
+            models: Vec::new(),
             workbuddy_exe: String::new(),
             cdp_port: 9333,
             timeout_sec: 300,
@@ -152,6 +177,8 @@ pub struct ConfigPatch {
     pub expert: Option<String>,
     pub experts: Option<Vec<String>>,
     pub prompts: Option<Vec<String>>,
+    pub model: Option<String>,
+    pub models: Option<Vec<ModelOption>>,
     pub workbuddy_exe: Option<String>,
     /// 只改端口时用（配置图里输入的调试端口）
     pub cdp_port: Option<u16>,
@@ -179,6 +206,9 @@ pub struct RunTestInput {
     #[serde(default)]
     pub expert: String,
     pub prompt: String,
+    /// 要切到的模型；空 = 用配置里选的，再空就不切换
+    #[serde(default)]
+    pub model: String,
 }
 
 impl RunTestInput {
@@ -206,6 +236,9 @@ pub struct LoopInput {
     pub expert: String,
     #[serde(default)]
     pub prompt: String,
+    /// 要切到的模型；空 = 不切换。前端每次都会带上当前选择
+    #[serde(default)]
+    pub model: String,
 }
 
 impl LoopInput {

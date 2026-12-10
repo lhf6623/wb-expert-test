@@ -54,6 +54,12 @@ body {
     height: auto;
     min-height: 100vh;
   }
+
+  /* 顶部提示条和下面的面板用同一个左右边距 */
+  .banner {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
 }
 
 [hidden] {

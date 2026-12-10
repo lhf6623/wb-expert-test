@@ -5,7 +5,8 @@ use serde::Serialize;
 use tauri::{Manager, State};
 
 use crate::models::{
-    AppConfig, AppStateSnapshot, CmdError, ConfigPatch, EnvInfo, LoopInput, LoopState, RunTestInput,
+    AppConfig, AppStateSnapshot, CmdError, ConfigPatch, EnvInfo, LoopInput, LoopState, ModelOption,
+    RunTestInput,
 };
 use crate::state::AppState;
 
@@ -168,6 +169,91 @@ pub async fn test_port(state: State<'_, AppState>, port: u16) -> Result<PortTest
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelsResult {
+    pub ok: bool,
+    pub current: String,
+    pub models: Vec<ModelOption>,
+    pub error: String,
+}
+
+async fn evaluate_text(client: &crate::cdp::Client, expression: &str) -> Result<String, CmdError> {
+    let value = client
+        .evaluate(expression)
+        .await
+        .map_err(|e| CmdError::internal(format!("页面脚本出错：{e}")))?;
+    Ok(match value {
+        serde_json::Value::String(text) => text,
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    })
+}
+
+/// 读 WorkBuddy 模型下拉里的模型清单（只读：要不要写进配置由前端决定）。
+///
+/// 会临时把下拉打开再关掉，所以正在跑测试时直接拒绝——
+/// 菜单一开一关会抢走页面焦点，可能干扰正在填的输入框。
+#[tauri::command]
+pub async fn read_models(state: State<'_, AppState>) -> Result<ModelsResult, CmdError> {
+    let inner = state.inner();
+    if inner.busy.load(Ordering::SeqCst) {
+        return Err(CmdError::new("BUSY", "正在跑测试，等这轮结束再读模型列表"));
+    }
+
+    let port = cdp_port(inner);
+    let client = crate::cdp::Client::connect(port)
+        .await
+        .map_err(|e| CmdError::new("NEED_RESTART", format!("连不上 WorkBuddy 调试端口：{e}")))?;
+    client
+        .evaluate(crate::wb::HELPERS)
+        .await
+        .map_err(|e| CmdError::internal(format!("注入页面助手失败：{e}")))?;
+
+    let current = evaluate_text(&client, "window.__wb.modelLabel()").await?;
+    if current.is_empty() {
+        return Ok(ModelsResult {
+            ok: false,
+            current,
+            models: Vec::new(),
+            error: "页面上没找到模型选择器：先把 WorkBuddy 切到有输入框的任务页".into(),
+        });
+    }
+
+    let _ = client.evaluate("window.__wb.openModelMenu()").await;
+    let mut items: Vec<crate::wb::ModelItem> = Vec::new();
+    for _ in 0..12 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let raw = evaluate_text(&client, crate::wb::LIST_MODELS_JS).await?;
+        items = serde_json::from_str(&raw).unwrap_or_default();
+        if !items.is_empty() {
+            break;
+        }
+    }
+    let _ = client.evaluate("window.__wb.closeModelMenu()").await;
+
+    let models: Vec<ModelOption> = items
+        .into_iter()
+        .filter(|item| !item.name.trim().is_empty())
+        .map(|item| ModelOption {
+            name: item.name.trim().to_string(),
+            credits: item.credits.trim().to_string(),
+            badge: item.badge.trim().to_string(),
+        })
+        .collect();
+
+    if models.is_empty() {
+        return Ok(ModelsResult {
+            ok: false,
+            current,
+            models,
+            error: "模型下拉没打开或列表是空的，稍后再试一次".into(),
+        });
+    }
+
+    Ok(ModelsResult { ok: true, current, models, error: String::new() })
+}
+
 fn cdp_port(state: &AppState) -> u16 {
     let config = crate::store::read_config(state);
     if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port }
@@ -230,6 +316,26 @@ pub async fn save_config(state: State<'_, AppState>, patch: ConfigPatch) -> Resu
             .into_iter()
             .map(|item| item.trim().to_string())
             .filter(|item| !item.is_empty())
+            .collect();
+    }
+    if let Some(model) = patch.model {
+        config.model = model.trim().to_string();
+    }
+    if let Some(models) = patch.models {
+        config.models = models
+            .into_iter()
+            .filter_map(|item| {
+                let name = item.name.trim().to_string();
+                if name.is_empty() {
+                    None
+                } else {
+                    Some(ModelOption {
+                        name,
+                        credits: item.credits.trim().to_string(),
+                        badge: item.badge.trim().to_string(),
+                    })
+                }
+            })
             .collect();
     }
     if let Some(exe) = patch.workbuddy_exe {
@@ -382,6 +488,12 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunB
     let config = crate::store::read_config(inner);
     let port = if config.cdp_port == 0 { crate::cdp::DEFAULT_PORT } else { config.cdp_port };
     let timeout_ms = if config.timeout_sec == 0 { 300_000 } else { config.timeout_sec * 1000 };
+    // 本次指定的模型优先，其次用配置里选的那个；都空就沿用 WorkBuddy 当前模型
+    let model = if input.model.trim().is_empty() {
+        config.model.trim().to_string()
+    } else {
+        input.model.trim().to_string()
+    };
 
     let batch_id = crate::automation::new_run_id();
     let total = experts.len() as u32;
@@ -391,12 +503,21 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunB
     let batch = batch_id.clone();
     let names = experts.clone();
     let prompt_for_task = prompt.clone();
+    let model_for_task = model.clone();
     tauri::async_runtime::spawn(async move {
         let app_state = handle.state::<AppState>();
         let state_inner = app_state.inner();
-        let summary =
-            crate::automation::execute_batch(state_inner, &names, &prompt_for_task, port, timeout_ms, &batch, None)
-                .await;
+        let summary = crate::automation::execute_batch(
+            state_inner,
+            &names,
+            &prompt_for_task,
+            &model_for_task,
+            port,
+            timeout_ms,
+            &batch,
+            None,
+        )
+        .await;
         // 整批结束才释放 busy / 取消标记
         state_inner.busy.store(false, Ordering::SeqCst);
         state_inner.abort.store(false, Ordering::SeqCst);

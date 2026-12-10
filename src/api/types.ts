@@ -2,10 +2,21 @@
 
 export type RunStatus = 'running' | 'done' | 'error'
 
+/** WorkBuddy 模型下拉里的一项（name 是页面上显示的名字，也是切换时的匹配键） */
+export interface ModelOption {
+  name: string
+  /** 倍率文案，如 0.15x / 0.00x */
+  credits: string
+  /** 角标：限时免费 / 订阅优先 / 夜间折扣 */
+  badge: string
+}
+
 export interface Run {
   id: string
   expert: string
   prompt: string
+  /** 这一轮实际用的模型；空 = 没指定，沿用了 WorkBuddy 当时的模型 */
+  model?: string
   /** 触发方式：'' 手动 / '定时' / '开启后先跑一轮' / '补跑' */
   auto: string
   status: RunStatus
@@ -78,6 +89,10 @@ export interface AppConfig {
   /** 多专家：按顺序逐个测试 */
   experts: string[]
   prompts: string[]
+  /** 要切到的模型；空 = 不切换，沿用 WorkBuddy 当前的模型 */
+  model: string
+  /** 模型候选（「读取模型」会从 WorkBuddy 刷新这一份） */
+  models: ModelOption[]
   workbuddyExe: string
   /** WorkBuddy 的 CDP 调试端口（默认 9333） */
   cdpPort: number
@@ -108,6 +123,17 @@ export interface AppStateSnapshot {
 export interface RunTestInput {
   experts: string[]
   prompt: string
+  /** 要切到的模型；不传则用配置里选的那个 */
+  model?: string
+}
+
+/** 「读取模型」的结果 */
+export interface ModelsResult {
+  ok: boolean
+  /** 读的时候 WorkBuddy 按钮上显示的模型 */
+  current: string
+  models: ModelOption[]
+  error: string
 }
 
 export interface LoopInput {
@@ -115,4 +141,6 @@ export interface LoopInput {
   intervalMin: number
   experts: string[]
   prompt: string
+  /** 每轮要切到的模型；空 = 不切换 */
+  model?: string
 }

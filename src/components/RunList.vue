@@ -64,7 +64,7 @@ function collapse() {
   margin-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }

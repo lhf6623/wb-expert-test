@@ -47,6 +47,7 @@ fn step_text(key: &str) -> &'static str {
         "search" => "搜索专家",
         "open-detail" => "打开专家详情",
         "summon" => "召唤专家",
+        "model" => "切换模型",
         "fill" => "填入测试语句",
         "send" => "发送消息",
         "wait" => "等待专家回复",
@@ -124,6 +125,18 @@ async fn is_generating(client: &Client) -> Result<bool, RunFailure> {
         "idle",
     )
     .await
+}
+
+/// 模型名比较：忽略大小写和连续空白（页面文案里可能有全角空格/多余空格）
+pub fn same_model(left: &str, right: &str) -> bool {
+    let norm = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let left = norm(left);
+    !left.is_empty() && left == norm(right)
+}
+
+/// 从下拉列表里挑出要点的那个（同名精确匹配，已忽略大小写/空白）
+pub fn contains_model(items: &[wb::ModelItem], wanted: &str) -> bool {
+    items.iter().any(|item| same_model(&item.name, wanted))
 }
 
 fn normalize(text: &str) -> String {
@@ -233,6 +246,86 @@ async fn focus_composer(client: &Client) -> Result<(), RunFailure> {
     Ok(())
 }
 
+async fn model_items(client: &Client, step: &str) -> Result<Vec<wb::ModelItem>, RunFailure> {
+    let raw = eval_text(client, wb::LIST_MODELS_JS, step).await?;
+    serde_json::from_str(&raw).map_err(|e| RunFailure::new(step, format!("模型列表解析失败：{e}")))
+}
+
+/// 把 WorkBuddy 的模型切到 wanted（空 = 不切），返回切换后页面上的模型名。
+///
+/// 只认页面上的实际结果：点完之后按钮文字必须变成目标模型，否则直接报错——
+/// 静默跑在别的模型上，正是「免费额度用完还继续跑、结果跑不下去」的来源。
+async fn select_model(
+    client: &Client,
+    state: &AppState,
+    run_id: &str,
+    wanted: &str,
+) -> Result<String, RunFailure> {
+    let wanted = wanted.trim();
+    let current = eval_text(client, "window.__wb.modelLabel()", "model").await?;
+
+    if current.is_empty() {
+        if wanted.is_empty() {
+            store::append_log(state, run_id, "页面上没找到模型选择器，沿用 WorkBuddy 当前模型");
+            return Ok(String::new());
+        }
+        return Err(RunFailure::new("model", format!("要切到「{wanted}」，但页面上没找到模型选择器"))
+            .with_hint("确认 WorkBuddy 停在有输入框的任务页再试"));
+    }
+
+    if wanted.is_empty() {
+        store::append_log(state, run_id, format!("未指定模型，沿用 WorkBuddy 当前模型：{current}"));
+        return Ok(current);
+    }
+    if same_model(&current, wanted) {
+        store::append_log(state, run_id, format!("模型已经是 {current}，无需切换"));
+        return Ok(current);
+    }
+
+    let _ = client.evaluate("window.__wb.openModelMenu()").await;
+    let opened = wait_for(client, "return !!window.__wb.modelPopover();", 4000, "model").await?;
+    if !opened {
+        return Err(RunFailure::new("model", "打不开 WorkBuddy 的模型下拉菜单")
+            .with_hint("页面结构可能变了：先点「读取模型」看能不能列出模型"));
+    }
+
+    let items = model_items(client, "model").await?;
+    if !contains_model(&items, wanted) {
+        let _ = client.evaluate("window.__wb.closeModelMenu()").await;
+        let preview: Vec<String> = items
+            .iter()
+            .map(|item| item.name.clone())
+            .filter(|name| !name.is_empty())
+            .take(8)
+            .collect();
+        let hint = if preview.is_empty() {
+            "下拉列表是空的：点「读取模型」看看 WorkBuddy 现在有哪些模型".to_string()
+        } else {
+            format!("当前可选：{}（共 {} 个）", preview.join(" / "), items.len())
+        };
+        return Err(RunFailure::new("model", format!("WorkBuddy 的模型列表里没有「{wanted}」")).with_hint(hint));
+    }
+
+    let picked = eval_text(client, &format!("window.__wb.pickModel({})", js_literal(wanted)), "model").await?;
+    if picked.is_empty() {
+        let _ = client.evaluate("window.__wb.closeModelMenu()").await;
+        return Err(RunFailure::new("model", format!("点击「{wanted}」失败")));
+    }
+
+    let start = Instant::now();
+    let mut now = current.clone();
+    while start.elapsed().as_millis() < 5000 {
+        now = eval_text(client, "window.__wb.modelLabel()", "model").await?;
+        if same_model(&now, wanted) {
+            store::append_log(state, run_id, format!("模型已切换：{current} → {now}"));
+            return Ok(now);
+        }
+        sleep(200).await;
+    }
+    Err(RunFailure::new("model", format!("点了「{picked}」，但按钮上还是「{now}」"))
+        .with_hint("这个模型当前可能不可用（额度用完 / 未订阅），换一个再试"))
+}
+
 async fn click_send(client: &Client) -> Result<bool, RunFailure> {
     let aria = eval_bool(
         client,
@@ -257,6 +350,7 @@ pub async fn run(
     port: u16,
     expert: &str,
     prompt: &str,
+    model: &str,
     timeout_ms: u64,
 ) -> Result<Outcome, RunFailure> {
     if prompt.trim().is_empty() {
@@ -427,6 +521,15 @@ pub async fn run(
     sleep(1200).await;
     store::append_log(state, run_id, "已召唤专家，进入新任务");
 
+    // 4.5 切模型：召唤进的是新会话，模型可能被重置，所以放在召唤之后、填语句之前
+    set_step(state, run_id, "model");
+    check_abort(state)?;
+    let used_model = select_model(&client, state, run_id, model).await?;
+    if !used_model.is_empty() {
+        store::update_run(state, run_id, |run| run.model = used_model.clone());
+    }
+    check_abort(state)?;
+
     // 5. 填测试语句（召唤会预填默认提示词，用 Ctrl+A 整体覆盖）
     set_step(state, run_id, "fill");
     check_abort(state)?;
@@ -587,11 +690,13 @@ pub async fn execute(
     port: u16,
     expert: &str,
     prompt: &str,
+    model: &str,
     timeout_ms: u64,
 ) -> RunSummary {
     let started = Instant::now();
     let limit = Duration::from_millis(timeout_ms + 90_000);
-    let outcome = match tokio::time::timeout(limit, run(state, run_id, port, expert, prompt, timeout_ms)).await {
+    let outcome =
+        match tokio::time::timeout(limit, run(state, run_id, port, expert, prompt, model, timeout_ms)).await {
         Ok(Ok(outcome)) => Ok(outcome),
         Ok(Err(failure)) => Err(failure),
         Err(_) => Err(RunFailure::new("timeout", "超过超时时间仍未完成，已自动中断")
@@ -665,14 +770,15 @@ pub fn ensure_busy(state: &AppState) -> Result<(), CmdError> {
         .map_err(|_| CmdError::new("BUSY", "已有任务在运行中，请稍候"))
 }
 
-pub fn new_run(expert: &str, prompt: &str) -> Run {
-    new_run_with_batch(expert, prompt, None, None)
+pub fn new_run(expert: &str, prompt: &str, model: &str) -> Run {
+    new_run_with_batch(expert, prompt, model, None, None)
 }
 
 /// loop_origin: (自动循环第几轮, 触发原因)；手动测试传 None
 pub fn new_run_with_batch(
     expert: &str,
     prompt: &str,
+    model: &str,
     batch: Option<(&str, u32, u32)>,
     loop_origin: Option<(u32, &str)>,
 ) -> Run {
@@ -680,6 +786,7 @@ pub fn new_run_with_batch(
         id: new_run_id(),
         expert: expert.to_string(),
         prompt: prompt.to_string(),
+        model: model.trim().to_string(),
         auto: loop_origin.map(|(_, reason)| reason.to_string()).unwrap_or_default(),
         status: "running".into(),
         step: "connect".into(),
@@ -715,6 +822,7 @@ pub async fn execute_batch(
     state: &AppState,
     experts: &[String],
     prompt: &str,
+    model: &str,
     port: u16,
     timeout_ms: u64,
     batch_id: &str,
@@ -732,6 +840,7 @@ pub async fn execute_batch(
         let run = new_run_with_batch(
             expert,
             prompt,
+            model,
             Some((batch_id, index as u32 + 1, total)),
             loop_origin,
         );
@@ -741,7 +850,7 @@ pub async fn execute_batch(
         }
         let _ = store::save_runs(state);
 
-        let result = execute(state, &run_id, port, expert, prompt, timeout_ms).await;
+        let result = execute(state, &run_id, port, expert, prompt, model, timeout_ms).await;
         if result.status == "done" {
             summary.succeeded += 1;
         } else {
@@ -756,4 +865,46 @@ pub async fn execute_batch(
     }
 
     summary
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn same_model_ignores_case_and_spacing() {
+        assert!(same_model("DeepSeek-V4.1-Flash", "deepseek-v4.1-flash"));
+        assert!(same_model("Hy4  flash", "Hy4 flash"));
+        assert!(same_model("  GLM-5.3-Flash ", "glm-5.3-flash"));
+        assert!(!same_model("Hy4", "Hy4 flash"));
+        assert!(!same_model("GLM-5.3", "GLM-5.3-Flash"));
+    }
+
+    #[test]
+    fn blank_never_matches() {
+        assert!(!same_model("", ""));
+        assert!(!same_model("   ", "Hy4 flash"));
+    }
+
+    #[test]
+    fn contains_model_matches_exact_names_only() {
+        let items = vec![
+            wb::ModelItem {
+                name: "Hy4 flash".into(),
+                credits: "0.00x".into(),
+                badge: "限时免费".into(),
+                selected: false,
+            },
+            wb::ModelItem {
+                name: "GLM-5.3".into(),
+                credits: "0.69x".into(),
+                badge: "订阅优先".into(),
+                selected: true,
+            },
+        ];
+        assert!(contains_model(&items, "glm-5.3"));
+        assert!(contains_model(&items, "HY4 FLASH"));
+        assert!(!contains_model(&items, "GLM-5.3-Flash"));
+        assert!(!contains_model(&[], "Hy4 flash"));
+    }
 }

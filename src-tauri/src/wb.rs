@@ -71,6 +71,73 @@ window.__wb = {
     if (el) return el;
     return document.querySelector('textarea');
   },
+  // ---------- 模型选择器 ----------
+  // 输入框工具栏右侧的「当前模型」按钮；有多个时取离输入框最近的那个。
+  modelTrigger() {
+    const list = [...document.querySelectorAll('.cr-model-selector__trigger')].filter(el => this.visible(el));
+    if (!list.length) return null;
+    if (list.length === 1) return list[0];
+    const composer = this.composer();
+    if (!composer) return list[0];
+    const base = composer.getBoundingClientRect();
+    const distance = el => {
+      const r = el.getBoundingClientRect();
+      return Math.abs(r.top - base.top) + Math.abs(r.left - base.left);
+    };
+    return list.slice().sort((a, b) => distance(a) - distance(b))[0];
+  },
+  modelLabel() {
+    const trigger = this.modelTrigger();
+    if (!trigger) return '';
+    const label = trigger.querySelector('.cr-model-selector__trigger-label');
+    return ((label ? label.innerText : trigger.innerText) || '').replace(/\s+/g, ' ').trim();
+  },
+  modelPopover() {
+    const list = [...document.querySelectorAll('.cr-model-selector__popover')].filter(el => this.visible(el));
+    return list.length ? list[list.length - 1] : null;
+  },
+  modelItems() {
+    const pop = this.modelPopover();
+    if (!pop) return [];
+    return [...pop.querySelectorAll('.cr-model-selector__item')].map(el => {
+      const pick = sel => {
+        const node = el.querySelector(sel);
+        return node ? (node.innerText || '').replace(/\s+/g, ' ').trim() : '';
+      };
+      return {
+        el,
+        name: pick('.cr-model-selector__item-name'),
+        credits: pick('.cr-model-selector__item-credits'),
+        badge: pick('.cr-model-selector__item-badge'),
+        selected: el.classList.contains('cr-model-selector__item--selected'),
+      };
+    });
+  },
+  openModelMenu() {
+    const trigger = this.modelTrigger();
+    if (!trigger) return 'no-trigger';
+    if (this.modelPopover()) return 'already-open';
+    this.clickEl(trigger);
+    return 'clicked';
+  },
+  closeModelMenu() {
+    if (!this.modelPopover()) return 'already-closed';
+    const trigger = this.modelTrigger();
+    if (!trigger) return 'no-trigger';
+    this.clickEl(trigger);
+    return 'clicked';
+  },
+  // 按名字精确点一个模型（忽略大小写和空白差异），返回真正点中的名字；没点到返回 ''
+  pickModel(name) {
+    const normalize = s => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
+    const want = normalize(name);
+    if (!want) return '';
+    const items = this.modelItems();
+    const hit = items.find(item => normalize(item.name) === want);
+    if (!hit) return '';
+    this.clickEl(hit.el);
+    return hit.name;
+  },
   // 搜索结果里找专家卡片：排除「没有找到 / 无结果」这类提示文字，
   // 否则查询词出现在提示里会被误当成卡片（会导致点进去后没有「召唤」按钮）
   findExpert(name) {
@@ -97,6 +164,22 @@ window.__wb = {
 
 pub const SEARCH_INPUT: &str = r#"input[placeholder="搜索专家"]"#;
 pub const AGENT: &str = ".cr-agent";
+
+/// 模型下拉里的候选项（在页面里展开菜单后取）；返回 JSON 数组字符串
+pub const LIST_MODELS_JS: &str = "JSON.stringify(window.__wb.modelItems().map(item => ({ name: item.name, credits: item.credits, badge: item.badge, selected: item.selected })))";
+
+/// 页面上模型下拉的一项（`LIST_MODELS_JS` 的解析目标）
+#[derive(serde::Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelItem {
+    pub name: String,
+    #[serde(default)]
+    pub credits: String,
+    #[serde(default)]
+    pub badge: String,
+    #[serde(default)]
+    pub selected: bool,
+}
 
 /// 一轮回复的状态快照；返回 JSON 字符串，Rust 侧解析
 pub const SNAPSHOT_JS: &str = r#"

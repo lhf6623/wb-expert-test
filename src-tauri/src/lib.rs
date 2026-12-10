@@ -137,6 +137,7 @@ pub fn run() {
             commands::run_test,
             commands::cancel,
             commands::set_loop,
+            commands::read_models,
         ])
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;

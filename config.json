@@ -5,6 +5,28 @@
     "只回一句话：收到，自动化测试通过。",
     "河北 2026 物理类 610 分、位次 18000，物化生，想读计算机和电子信息。直接给 96 个「专业+院校」志愿的分档方案：冲稳保各多少、每个位置放什么层次、没调剂怎么防滑档，并出志愿表。"
   ],
+  "model": "",
+  "models": [
+    { "name": "快速", "credits": "0.15x", "badge": "" },
+    { "name": "均衡", "credits": "0.50x", "badge": "" },
+    { "name": "极致", "credits": "1.00x", "badge": "" },
+    { "name": "Hy4", "credits": "0.29x", "badge": "" },
+    { "name": "Hy4 flash", "credits": "0.00x", "badge": "限时免费" },
+    { "name": "MiniMax-M4", "credits": "0.35x", "badge": "" },
+    { "name": "DeepSeek-V4.1-Flash", "credits": "0.11x", "badge": "夜间折扣" },
+    { "name": "GLM-5.4", "credits": "0.69x", "badge": "订阅优先" },
+    { "name": "GLM-5.3", "credits": "0.69x", "badge": "订阅优先" },
+    { "name": "GLM-5.3-Flash", "credits": "0.08x", "badge": "订阅优先" },
+    { "name": "GLM-5.2", "credits": "0.79x", "badge": "夜间折扣" },
+    { "name": "Space-Bunny", "credits": "0.08x", "badge": "" },
+    { "name": "MiniMax-M3.1-Flash", "credits": "0.08x", "badge": "" },
+    { "name": "Kimi-K3.1-Pro", "credits": "0.97x", "badge": "订阅优先" },
+    { "name": "Kimi-K3", "credits": "1.62x", "badge": "" },
+    { "name": "Kimi-K2.8-Preview", "credits": "0.77x", "badge": "订阅优先" },
+    { "name": "DeepSeek-V4-Pro", "credits": "0.51x", "badge": "夜间折扣" },
+    { "name": "Step-5", "credits": "0.33x", "badge": "" },
+    { "name": "Xiaomi MiMo-V2.6-Pro", "credits": "0.13x", "badge": "" }
+  ],
   "cdpPort": 9333,
   "workbuddyExe": "",
   "timeoutSec": 300

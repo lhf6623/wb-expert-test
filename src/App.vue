@@ -33,9 +33,23 @@ watch(
 
 const exeDismissed = shallowRef(false)
 const restarting = shallowRef(false)
+const readingModels = shallowRef(false)
 const notice = shallowRef<{ text: string; actionText: string } | null>(null)
 
 const showExeBanner = computed(() => loaded.value && !env.value.installed && !exeDismissed.value)
+
+/** 记录里失败几条：放在标题右边，不用翻列表找红色状态 */
+const failedCount = computed(() => runs.value.filter((run) => run.status === 'error').length)
+
+/** 只看失败：失败可能排在很后面的记录里，点标题右边的红标签直接筛出来 */
+const onlyFailed = shallowRef(false)
+const shownRuns = computed(() =>
+  onlyFailed.value ? runs.value.filter((run) => run.status === 'error') : runs.value,
+)
+
+watch(failedCount, (count) => {
+  if (!count) onlyFailed.value = false
+})
 
 // 首次拿到状态后按需给一条引导（和旧版行为一致：只在启动时提示一次）
 watch(
@@ -190,6 +204,31 @@ async function handleSaveExperts(experts: string[]) {
   }
 }
 
+async function handleSaveModel(model: string) {
+  try {
+    await store.saveModel(model)
+  } catch {
+    // 保存失败不打扰用户：下一次「开始测试」还会再写一次
+  }
+}
+
+async function handleReadModels() {
+  if (readingModels.value) return
+  readingModels.value = true
+  try {
+    const res = await store.readModels()
+    if (res.ok) {
+      toast.show('已读取 ' + res.models.length + ' 个模型，WorkBuddy 当前是 ' + res.current)
+    } else {
+      toast.show(res.error || '没读到模型列表')
+    }
+  } catch (error) {
+    reportError(error)
+  } finally {
+    readingModels.value = false
+  }
+}
+
 async function handleLoop(input: LoopInput) {
   const wasEnabled = loop.value.enabled
   try {
@@ -198,11 +237,6 @@ async function handleLoop(input: LoopInput) {
   } catch (error) {
     reportError(error)
   }
-}
-
-async function handleRefresh() {
-  await store.refresh()
-  toast.show('已刷新')
 }
 
 async function handleDetectExe() {
@@ -287,23 +321,46 @@ async function handleSaveExePath(path: string) {
         :config="config"
         :loop="loop"
         :is-running="isRunning"
+        :reading-models="readingModels"
         @run="handleRun"
         @cancel="handleCancel"
         @invalid="toast.show"
         @save-prompts="handleSavePrompts"
         @save-experts="handleSaveExperts"
+        @save-model="handleSaveModel"
+        @read-models="handleReadModels"
         @set-loop="handleLoop"
-        @refresh="handleRefresh"
       />
     </section>
 
     <section class="panel results-panel">
-      <div class="panel-head">
-        <h2>测试记录</h2>
-        <span class="muted">{{ runs.length ? runs.length + ' 条记录' : '' }}</span>
+      <div class="panel-head results-head">
+        <h2>
+          测试记录
+          <span
+            v-if="runs.length"
+            class="head-count"
+            :title="onlyFailed
+              ? '当前显示 ' + shownRuns.length + ' 条 / 共 ' + runs.length + ' 条'
+              : '共 ' + runs.length + ' 条记录'"
+          >
+            {{ onlyFailed ? shownRuns.length + ' / ' + runs.length : runs.length }}
+          </span>
+        </h2>
+        <button
+          v-if="failedCount || onlyFailed"
+          class="head-fail"
+          :class="{ active: onlyFailed }"
+          type="button"
+          :aria-pressed="onlyFailed"
+          :title="onlyFailed ? '回到全部记录' : '只看失败的记录'"
+          @click="onlyFailed = !onlyFailed"
+        >
+          {{ onlyFailed ? '显示全部' : '只看失败 ' + failedCount }}
+        </button>
       </div>
       <RunList
-        :runs="runs"
+        :runs="shownRuns"
         @remove="handleRemove"
         @copy-prompt="handleCopyPrompt"
         @copy-answer="handleCopyAnswer"
@@ -344,6 +401,65 @@ async function handleSaveExePath(path: string) {
 
 .results-panel {
   overflow: hidden;
+}
+
+.results-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.head-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef1f5;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.head-fail {
+  appearance: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--err);
+  background: var(--err-weak);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  transition: 0.15s ease;
+}
+
+.head-fail:hover {
+  border-color: #f3c9c5;
+}
+
+.head-fail.active {
+  color: var(--brand);
+  background: var(--brand-weak);
+  border-color: #c8d2ff;
+}
+
+.head-fail.active:hover {
+  border-color: #aebfff;
+}
+
+.head-fail:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .head-count {
+    background: #262b34;
+  }
 }
 
 @media (max-width: 1080px) {

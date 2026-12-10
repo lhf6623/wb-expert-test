@@ -9,6 +9,7 @@ import type {
   ExpertInfo,
   LoopInput,
   LoopState,
+  ModelOption,
   Run,
   RunTestInput,
 } from '@/api/types'
@@ -27,7 +28,15 @@ const EMPTY_ENV: EnvInfo = {
   installed: false,
 }
 
-const EMPTY_CONFIG: AppConfig = { expert: '', experts: [], prompts: [], workbuddyExe: '', cdpPort: 9333 }
+const EMPTY_CONFIG: AppConfig = {
+  expert: '',
+  experts: [],
+  prompts: [],
+  model: '',
+  models: [],
+  workbuddyExe: '',
+  cdpPort: 9333,
+}
 
 const EMPTY_LOOP: LoopState = {
   enabled: false,
@@ -105,7 +114,8 @@ function createAppState() {
 
   async function runTest(input: RunTestInput) {
     await api.runTest(input)
-    await api.saveConfig({ experts: input.experts }).catch(() => {})
+    // 记住这次的选择，下次打开界面还是它
+    await api.saveConfig({ experts: input.experts, model: input.model ?? '' }).catch(() => {})
     await refresh()
   }
 
@@ -133,6 +143,27 @@ function createAppState() {
     const current = snapshot.value
     if (current) snapshot.value = { ...current, config: { ...current.config, experts } }
     await refresh()
+  }
+
+  async function saveModel(model: string) {
+    await api.saveConfig({ model })
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, config: { ...current.config, model } }
+    await refresh()
+  }
+
+  async function saveModels(models: ModelOption[]) {
+    await api.saveConfig({ models })
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, config: { ...current.config, models } }
+    await refresh()
+  }
+
+  /** 从 WorkBuddy 读模型清单；读到就顺手存进配置，返回后端结果 */
+  async function readModels() {
+    const res = await api.readModels()
+    if (res.ok) await saveModels(res.models)
+    return res
   }
 
   async function setLoop(input: LoopInput) {
@@ -191,6 +222,9 @@ function createAppState() {
     removeRun,
     savePrompts,
     saveExperts,
+    saveModel,
+    saveModels,
+    readModels,
     setLoop,
     restartWorkBuddy,
     reveal,

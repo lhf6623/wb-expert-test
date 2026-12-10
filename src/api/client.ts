@@ -6,6 +6,7 @@ import type {
   EnvInfo,
   LoopInput,
   LoopState,
+  ModelsResult,
   PortTestResult,
   Run,
   RunTestInput,
@@ -70,6 +71,9 @@ export const api = {
   removeRun: (id: string) => call<{ ok: boolean }>('remove_run', { id }),
 
   saveConfig: (patch: Partial<AppConfig>) => call<{ ok: boolean; config: AppConfig }>('save_config', { patch }),
+
+  /** 读 WorkBuddy 模型下拉里的模型清单（只读，不会自己改配置） */
+  readModels: () => call<ModelsResult>('read_models'),
 
   setLoop: (input: LoopInput) => call<{ ok: boolean; loop: LoopState }>('set_loop', { input }),
 

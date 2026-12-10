@@ -113,3 +113,17 @@ pub fn save_runs(state: &AppState) -> Result<(), CmdError> {
     write_json(&state.runs_path, &runs)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    #[test]
+    fn default_config_ships_model_list() {
+        let config = default_config();
+        assert!(config.models.iter().any(|item| item.name == "Hy4 flash"));
+        assert!(config.models.iter().any(|item| item.name == "DeepSeek-V4.1-Flash"));
+        // 默认不切模型：沿用 WorkBuddy 当前的
+        assert!(config.model.is_empty());
+    }
+}

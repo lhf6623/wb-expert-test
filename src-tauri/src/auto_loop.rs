@@ -14,6 +14,8 @@ pub struct LoopInner {
     pub interval_sec: u64,
     pub experts: Vec<String>,
     pub prompt: String,
+    /// 每轮要切到的模型；空 = 不切换
+    pub model: String,
     pub count: u32,
     pub failures: u32,
     pub last_trigger_at: i64,
@@ -31,6 +33,7 @@ impl Default for LoopInner {
             interval_sec: 300,
             experts: Vec::new(),
             prompt: String::new(),
+            model: String::new(),
             count: 0,
             failures: 0,
             last_trigger_at: 0,
@@ -79,6 +82,8 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
         if !input.prompt.trim().is_empty() {
             inner.prompt = input.prompt.clone();
         }
+        // 模型总是跟着界面上的选择走：选「不切换」时也要能清掉
+        inner.model = input.model.trim().to_string();
 
         if !input.enabled {
             inner.enabled = false;
@@ -118,12 +123,13 @@ pub fn apply(app: &AppHandle, input: LoopInput) -> LoopState {
 /// 托盘菜单用：只切开关，专家 / 语句 / 间隔沿用当前状态。
 /// （窗口收在托盘里时，顺手能停掉自动循环，不用先把窗口翻出来。）
 pub fn set_enabled(app: &AppHandle, enabled: bool) {
-    let interval_min = app
+    // 托盘开关不该动模型：把循环里当前的模型原样传回去
+    let (interval_min, model) = app
         .state::<AppState>()
         .loop_state
         .lock()
-        .map(|inner| std::cmp::max(1, inner.interval_sec / 60))
-        .unwrap_or(5);
+        .map(|inner| (std::cmp::max(1, inner.interval_sec / 60), inner.model.clone()))
+        .unwrap_or((5, String::new()));
     apply(
         app,
         LoopInput {
@@ -132,6 +138,7 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) {
             experts: Vec::new(),
             expert: String::new(),
             prompt: String::new(),
+            model,
         },
     );
 }
@@ -180,15 +187,16 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
             }
         }
 
-        // 2) 本轮的专家与语句
-        let (prompt, experts) = {
+        // 2) 本轮的专家、语句与模型
+        let (prompt, experts, model) = {
             let Ok(inner) = state.loop_state.lock() else { return };
             let prompt = inner.prompt.trim().to_string();
             let mut experts = inner.experts.clone();
             if experts.is_empty() {
                 experts = store::read_config(&state).experts;
             }
-            (prompt, experts)
+            let model = inner.model.trim().to_string();
+            (prompt, experts, model)
         };
 
         if prompt.is_empty() || experts.is_empty() {
@@ -234,6 +242,7 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
         let handle = app.clone();
         let names = experts.clone();
         let prompt_for_task = prompt.clone();
+        let model_for_task = model.clone();
         let batch = batch_id.clone();
         tauri::async_runtime::spawn(async move {
             let app_state = handle.state::<AppState>();
@@ -241,6 +250,7 @@ pub fn trigger(app: AppHandle, reason: &'static str) {
                 app_state.inner(),
                 &names,
                 &prompt_for_task,
+                &model_for_task,
                 port,
                 timeout_ms,
                 &batch,
