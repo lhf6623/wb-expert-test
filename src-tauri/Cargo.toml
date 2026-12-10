@@ -1,6 +1,6 @@
 [package]
 name = "wb-expert-lab"
-version = "0.7.0"
+version = "0.8.0"
 description = "WorkBuddy 专家回归测试台"
 edition = "2021"
 rust-version = "1.77"
@@ -12,6 +12,19 @@ default-run = "wb-expert-lab"
 # 直接 `cargo build --release` 出来的 exe 会打开一个空白报错页。
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+# 发码工具专用（license-gen）。默认关闭，tauri build 不会把它编译进安装包。
+issuer = ["dep:getrandom"]
+
+[[bin]]
+name = "license-gen"
+path = "src/bin/license_gen.rs"
+required-features = ["issuer"]
+
+# 独立可执行授权生成器（免安装单文件），见 src/bin/license-maker.rs
+[[bin]]
+name = "license-maker"
+path = "src/bin/license-maker.rs"
+required-features = ["issuer"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -25,6 +38,11 @@ tokio-tungstenite = "0.29.0"
 futures-util = "0.3.34"
 reqwest = { version = "0.13.3", default-features = false, features = ["json"] }
 base64 = "0.23.1"
+# 授权验签：Ed25519（公钥内置，私钥只在发码工具里）
+ed25519-dalek = "2"
+sha2 = "0.10"
+# 只给发码工具生成私钥用
+getrandom = { version = "0.2", optional = true }
 sysinfo = "0.36.1"
 rfd = "0.17.2"
 tauri-plugin-single-instance = "2.0.0-rc.5"
@@ -36,5 +54,5 @@ codegen-units = 1
 strip = true
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_System_SystemInformation"] }
 winreg = "0.56.0"

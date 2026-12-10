@@ -190,6 +190,15 @@ body {
   background: var(--err);
 }
 
+.pill.warn {
+  background: var(--warn-weak);
+  color: var(--warn);
+}
+
+.pill.warn i {
+  background: var(--warn);
+}
+
 /* ---------- 徽标 ---------- */
 .badge {
   font-size: 11px;

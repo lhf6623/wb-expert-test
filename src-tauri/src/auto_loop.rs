@@ -143,6 +143,27 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) {
     );
 }
 
+/// 授权不可用时强制停掉自动循环（定时器、托盘开关、看门狗都会走到这里）。
+pub fn stop_for_license(app: &AppHandle, message: &str) {
+    let state = app.state::<AppState>();
+    let was_enabled = {
+        let Ok(mut inner) = state.loop_state.lock() else { return };
+        if !inner.enabled {
+            return;
+        }
+        inner.enabled = false;
+        inner.pending = false;
+        inner.next_run_at = 0;
+        inner.token += 1;
+        inner.note = format!("授权不可用，自动循环已停止（{message}）");
+        true
+    };
+    if was_enabled {
+        crate::append_log("[license] 授权不可用，自动循环已停止");
+        crate::sync_tray(app);
+    }
+}
+
 /// 排下一轮（整批结束后才会调用）
 pub fn schedule_next(app: &AppHandle, delay: Option<Duration>) {
     let state = app.state::<AppState>();
@@ -173,6 +194,12 @@ pub fn schedule_next(app: &AppHandle, delay: Option<Duration>) {
 pub fn trigger(app: AppHandle, reason: &'static str) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
+
+        // 0) 授权不可用：停掉循环，别继续烧额度
+        if let Err(error) = crate::license::ensure(&state) {
+            stop_for_license(&app, &error.message);
+            return;
+        }
 
         // 1) 开关 / 是否正忙
         {

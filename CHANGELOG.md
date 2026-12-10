@@ -1,5 +1,18 @@
 # 更新记录
 
+## 0.8.0
+- 新增：**按天授权**。首次启动自动给 1 天试用；到期后锁住「开始测试 / 自动循环 / 重启 WorkBuddy」，弹激活窗口显示本机机器码，粘贴授权码或选 `.lic` 文件即可激活
+- 授权**绑定机器**（MachineGuid + CPU 型号哈希成 16 位机器码），**防时间回拨**（最晚时间里程表，文件 + 注册表双写），**续期叠加**（多条授权取最晚到期日，提前续期不丢天数）
+- 授权只在 Rust 侧校验（前端置灰只是体验）；读不到 / 验签失败 / 机器码不符一律按未授权处理
+- 到期时自动循环会停：当前批次允许跑完，不再启动新批次；托盘开关也会被拦住并把窗口叫回来
+- 新增发码工具 **license-gen**（`cargo build --features issuer --bin license-gen`）：`keygen / status / machine / new / check / list`，支持 `--json` / `--json-out`（给图形版读取）。私钥只在作者本机 `%USERPROFILE%\.wb-license\issuer.key`，`tauri build` 不会把工具或私钥打进安装包
+- 新增 **授权生成器（图形版）**：双击 `tools\授权生成器.vbs` 打开小窗口，填机器码 / 姓名 / 天数 / 套餐 →「生成并保存…」，可直接复制授权码；「发码环境」显示私钥与台账、能打开 CSV；没构建过发码工具时还能一键构建
+- 新增 **独立免安装版授权生成器**：`license-maker.exe`（`--features issuer,custom-protocol --bin license-maker`），单个 exe 拷走即用，不安装、不依赖脚本；用独立 WebView2 数据目录，可与主程序同时打开；签名逻辑与主程序同源，exe 内不含私钥
+- 新增两个 npm 脚本：`pnpm dev:maker`（调试运行授权生成器）、`pnpm build:maker`（直接产出免安装 `license-maker.exe`）
+- 授权状态存放 `%APPDATA%\cn.wbtest.expertlab\license.json`，可用 `WB_LICENSE_PATH` 覆盖；exe 同目录放 `wb-expert-lab.lic` 会自动导入（便携版）
+- 依赖新增 `ed25519-dalek`（验签）与 `sha2`（机器码哈希），`getrandom` 仅在 `issuer` feature 下启用
+- 版本号 0.8.0
+
 ## 0.7.0
 - 新增：**模型选择**。左侧「模型（在 WorkBuddy 里切换）」下拉，选中的模型会在每轮召唤专家之后、发送之前切到 WorkBuddy 上；选「不切换」就完全不动它。免费模型额度用完之后，直接换一个模型继续跑，不用手动进 WorkBuddy 点
 - 新增：**读取模型**。点一下把 WorkBuddy 当下可选的模型（名字 + 倍率 + 限时免费/订阅优先/夜间折扣角标）抓回来存进配置，下拉里立刻有值；模型上下架、改名之后再点一次刷新

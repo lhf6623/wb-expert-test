@@ -11,6 +11,11 @@ src-tauri/gen/schemas/
 data/
 *.log
 
+# 授权私钥与发放的授权文件：绝不进仓库
+.wb-license/
+*.key
+*.lic
+
 # 根目录的开发截图
 /*.png
 

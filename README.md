@@ -59,6 +59,7 @@
       composables/           useAppState（轮询+动作）、useDraft、useToast
       components/            TopBar / StatusPills / ExeBanner / RunForm / PromptChips /
                              AutoLoopPanel / RunList / RunCard / ToastHost
+    tools/                   授权生成器（WinForms 小工具，作者本机用）
     src-tauri/src/           后端：Rust
       cdp.rs                 CDP 客户端（WebSocket + JSON-RPC）
       wb.rs                  注入页面的 DOM 助手 + 状态快照脚本
@@ -66,14 +67,17 @@
       auto_loop.rs           自动循环（间隔排期 / 失败保护 / 补跑）
       env.rs                 环境探测、exe 定位、启动/重启 WorkBuddy
       commands.rs            Tauri 命令（前端 invoke 的入口）
+      license.rs             授权：验签、机器码、到期判定、防时间回拨
       store.rs               记录与配置持久化
       experts.rs             读取本地已安装专家
+      bin/license_gen.rs     发码工具（--features issuer，不进安装包）
     config.json              默认配置（首次运行写入用户目录）
 
 ## 数据位置
 
     %APPDATA%\cn.wbtest.expertlab\
       config.json        配置：专家名、常用语句、模型与模型清单、exe 路径、cdpPort、timeoutSec
+      license.json       授权状态（已导入的授权码、试用起点、时间里程表）
       data\runs.json     测试记录（最多保留 1000 条；列表每次加载 50 条）
       app.log            启动/崩溃日志（GUI 程序没有控制台，崩溃看这里）
 
@@ -134,6 +138,39 @@ WorkBuddy 的免费模型额度用完之后，任务跑到一半就接不下去�
 | 重复双击应用图标 | 不会开第二个实例，会把已有窗口叫出来 |
 
 > 想要开机就待在托盘里，把 exe 的快捷方式丢进 `shell:startup` 即可。
+
+## 授权（按天）
+
+发给别人之前先按天授权。首次启动自动给 **1 天试用**；到期后「开始测试 / 自动循环 / 重启 WorkBuddy」会被锁住，界面弹激活窗口。
+
+流程：用户在激活窗口复制**本机机器码** → 你在自己机器上签发 → 把授权码（`WBL1.…`）或 `.lic` 文件发回去 → 对方粘贴或点「选择授权文件…」。
+
+**独立 exe（推荐，免安装）**：`src-tauri\target\release\license-maker.exe`（约 6.6 MB），拷到哪都能双击用，不用安装、不用装 .NET。
+和主程序可以同时开着（用独立的 WebView2 数据目录），只读本机私钥，exe 里没有私钥。构建：
+
+    pnpm dev:maker      # 调试运行（内嵌当前界面，不热更新；改了界面重跑一次即可）
+    pnpm build:maker    # 产出免安装单文件 exe（打包前先关掉正在运行的生成器）
+
+**WinForms 备用版（不想编译时用）**：双击 `tools\授权生成器.vbs`（或 `tools\授权生成器.cmd`），
+填机器码 / 姓名 / 天数 / 套餐 →「生成并保存…」，结果区能直接复制授权码；「发码环境」里看私钥状态、打开台账 CSV；
+找不到 `license-gen.exe` 时点「构建发码工具」一键编译。
+
+命令行版（脚本/批量时用），`tauri build` 不会编译它，也打不进安装包：
+
+    cd src-tauri
+    cargo build --features issuer --bin license-gen
+    .\target\debug\license-gen.exe keygen                                  # 只做一次
+    .\target\debug\license-gen.exe status                                  # 私钥 / 台账 / 本机机器码
+    .\target\debug\license-gen.exe machine                                 # 自测：本机机器码
+    .\target\debug\license-gen.exe new --machine K3M9-7QXA-2BVT-8NHD --name 张三 --days 90 --out 张三.lic
+    .\target\debug\license-gen.exe check --file .\张三.lic
+    .\target\debug\license-gen.exe list                                    # 发放台账 issued.csv
+
+- **有效期叠加**：续期码和旧码都留着，生效日期取最晚的那个，提前续期不会吃掉剩余天数
+- **换机限制**：授权绑定机器码；换电脑 / 重装系统后机器码会变，需要重新签发
+- **防改时间**：到期时间在签名里，本地改不了；授权过期后把系统时间往回调会被里程表识别并锁授权（只是校正误调的时间不会被误锁）
+- 便携版：把 `wb-expert-lab.lic` 放在 exe 同目录会自动导入；测试时可用 `WB_LICENSE_PATH` 把授权状态指到临时文件
+- 私钥在 `%USERPROFILE%\.wb-license\issuer.key`，**丢了等于所有已发授权作废**，请单独备份；不要提交仓库、不要发给别人
 
 ## 常见问题
 

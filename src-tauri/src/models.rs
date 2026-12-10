@@ -184,6 +184,27 @@ pub struct ConfigPatch {
     pub cdp_port: Option<u16>,
 }
 
+/// 授权状态（离线签名 / 将来接服务器租约都走这个结构）。
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseStatus {
+    /// ok / trial / expiring / expired / invalid / missing / clock_error
+    pub state: String,
+    /// 剩余天数（向上取整；过期或无效为 0）
+    pub days_left: i64,
+    /// 到期时间（Unix 秒）
+    pub expires_at: i64,
+    /// 本机机器码，申请授权时发给作者
+    pub machine_code: String,
+    /// 授权给谁
+    pub holder: String,
+    pub plan: String,
+    /// 直接展示给用户的文案
+    pub message: String,
+    /// offline（离线授权） / online（将来的服务器租约）
+    pub source: String,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStateSnapshot {
@@ -194,6 +215,7 @@ pub struct AppStateSnapshot {
     pub busy: bool,
     pub r#loop: LoopState,
     pub version: String,
+    pub license: LicenseStatus,
 }
 
 #[derive(Deserialize, Clone, Debug)]

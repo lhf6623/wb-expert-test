@@ -5,8 +5,8 @@ use serde::Serialize;
 use tauri::{Manager, State};
 
 use crate::models::{
-    AppConfig, AppStateSnapshot, CmdError, ConfigPatch, EnvInfo, LoopInput, LoopState, ModelOption,
-    RunTestInput,
+    AppConfig, AppStateSnapshot, CmdError, ConfigPatch, EnvInfo, LicenseStatus, LoopInput, LoopState,
+    ModelOption, RunTestInput,
 };
 use crate::state::AppState;
 
@@ -270,6 +270,8 @@ pub async fn get_state(state: State<'_, AppState>) -> Result<AppStateSnapshot, C
         busy: inner.busy.load(Ordering::SeqCst),
         r#loop: crate::auto_loop::snapshot(inner),
         version: inner.version.clone(),
+        // 每次轮询顺手推进授权里程表，并把状态带回前端
+        license: crate::license::tick(inner),
     })
 }
 
@@ -449,6 +451,7 @@ pub async fn restart_workbuddy(
     port: Option<u16>,
 ) -> Result<RestartResult, CmdError> {
     let inner = state.inner();
+    crate::license::ensure(inner)?;
     // 界面上刚填的端口优先：先落盘，再按它重启，避免「改了端口但重启还是旧端口」
     if let Some(port) = port {
         if port > 0 {
@@ -483,6 +486,8 @@ pub async fn run_test(app: tauri::AppHandle, input: RunTestInput) -> Result<RunB
 
     let state = app.state::<AppState>();
     let inner = state.inner();
+    // 授权不可用就不许起新批次（不让它继续烧额度）
+    crate::license::ensure(inner)?;
     crate::automation::ensure_busy(inner)?;
 
     let config = crate::store::read_config(inner);
@@ -553,6 +558,41 @@ pub async fn cancel(state: State<'_, AppState>) -> Result<CancelResult, CmdError
 
 #[tauri::command]
 pub fn set_loop(app: tauri::AppHandle, input: LoopInput) -> Result<LoopResult, CmdError> {
+    // 关闭循环永远允许；只有开启时才检查授权
+    if input.enabled {
+        let state = app.state::<AppState>();
+        crate::license::ensure(state.inner())?;
+    }
     let loop_state = crate::auto_loop::apply(&app, input);
     Ok(LoopResult { ok: true, r#loop: loop_state })
+}
+
+#[tauri::command]
+pub async fn activate_license(
+    state: State<'_, AppState>,
+    code: String,
+) -> Result<LicenseStatus, CmdError> {
+    crate::license::activate(state.inner(), &code)
+}
+
+#[tauri::command]
+pub async fn pick_license_file(
+    state: State<'_, AppState>,
+) -> Result<Option<LicenseStatus>, CmdError> {
+    let picked = tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("选择授权文件")
+            .add_filter("授权文件", &["lic"])
+            .pick_file()
+    })
+    .await
+    .map_err(|e| CmdError::internal(format!("打开文件选择框失败：{e}")))?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        CmdError::new("LICENSE_INVALID", format!("读不了授权文件：{e}"))
+    })?;
+    Ok(Some(crate::license::activate(state.inner(), &text)?))
 }

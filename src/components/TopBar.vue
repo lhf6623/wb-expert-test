@@ -1,15 +1,36 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { LicenseStatus } from '@/api/types'
 
 const props = defineProps<{
   version: string
+  license: LicenseStatus
 }>()
 
 const emit = defineEmits<{
   reveal: []
+  license: []
 }>()
 
 const showVersion = computed(() => Boolean(props.version) && props.version !== '0.0.0')
+
+/** 顶栏常驻授权状态：剩余天数 / 试用 / 已过期，点一下打开授权窗口 */
+const licenseText = computed(() => {
+  const state = props.license.state
+  if (state === 'ok' || state === 'expiring') return '授权 ' + props.license.daysLeft + ' 天'
+  if (state === 'trial') return '试用 ' + props.license.daysLeft + ' 天'
+  if (state === 'expired') return '授权已过期'
+  if (state === 'clock_error') return '时间异常'
+  return '未授权'
+})
+
+const licenseClass = computed(() => {
+  const state = props.license.state
+  if (state === 'ok') return 'ok'
+  if (state === 'expiring') return 'warn'
+  if (state === 'trial') return ''
+  return 'bad'
+})
 </script>
 
 <template>
@@ -22,8 +43,18 @@ const showVersion = computed(() => Boolean(props.version) && props.version !== '
       </h1>
     </div>
 
-    <!-- 右边一块：WorkBuddy 连接 + 窗口切换。主按钮留给左侧“开始测试” -->
+    <!-- 右边一块：授权状态 + WorkBuddy 连接 + 窗口切换。主按钮留给左侧“开始测试” -->
     <div class="topbar-tools">
+      <button
+        class="pill license-pill"
+        :class="licenseClass"
+        type="button"
+        :title="license.message"
+        @click="emit('license')"
+      >
+        <i aria-hidden="true" />{{ licenseText }}
+      </button>
+      <span class="tool-sep" aria-hidden="true" />
       <slot name="connect" />
       <span class="tool-sep" aria-hidden="true" />
       <button
@@ -118,6 +149,24 @@ const showVersion = computed(() => Boolean(props.version) && props.version !== '
   height: 32px;
   padding: 0 11px;
   font-size: 12.5px;
+}
+
+.license-pill {
+  appearance: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.license-pill:hover {
+  filter: brightness(0.97);
+}
+
+.license-pill:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 @media (max-width: 1080px) {

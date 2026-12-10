@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ApiError } from '@/api/client'
-import type { LoopInput, Run, RunTestInput } from '@/api/types'
+import type { LicenseStatus, LoopInput, Run, RunTestInput } from '@/api/types'
 import { useAppState } from '@/composables/useAppState'
 import { useToast } from '@/composables/useToast'
 import TopBar from './components/TopBar.vue'
@@ -11,6 +11,7 @@ import NoticeBanner from './components/NoticeBanner.vue'
 import RunForm from './components/RunForm.vue'
 import PortPanel from './components/PortPanel.vue'
 import RunList from './components/RunList.vue'
+import LicenseDialog from './components/LicenseDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 
 type SaveReason = 'saved' | 'removed' | 'cleared'
@@ -18,7 +19,8 @@ type SaveReason = 'saved' | 'removed' | 'cleared'
 const store = useAppState()
 const toast = useToast()
 
-const { env, experts, config, runs, loop, version, loaded, isRunning, lastError, start, stop } = store
+const { env, experts, config, runs, loop, license, version, loaded, isRunning, lastError, start, stop } =
+  store
 
 /** 端口输入框的值：改动后点「重启 WorkBuddy」就用这个端口 */
 const portDraft = shallowRef(String(config.value?.cdpPort || 9333))
@@ -35,6 +37,21 @@ const exeDismissed = shallowRef(false)
 const restarting = shallowRef(false)
 const readingModels = shallowRef(false)
 const notice = shallowRef<{ text: string; actionText: string } | null>(null)
+
+/** 授权窗口：手动打开（看剩余天数）或被锁定时强制打开 */
+const showLicense = shallowRef(false)
+const licenseLocked = computed(
+  () => loaded.value && !['ok', 'trial', 'expiring'].includes(license.value.state),
+)
+const showLicenseBanner = computed(() => {
+  if (!loaded.value) return false
+  const state = license.value.state
+  return state === 'expiring' || (state === 'trial' && license.value.daysLeft <= 3)
+})
+
+watch(licenseLocked, (locked) => {
+  if (locked) showLicense.value = true
+})
 
 const showExeBanner = computed(() => loaded.value && !env.value.installed && !exeDismissed.value)
 
@@ -96,6 +113,11 @@ onUnmounted(() => {
 })
 
 function reportError(error: unknown) {
+  if (error instanceof ApiError && error.code === 'LICENSE_REQUIRED') {
+    showLicense.value = true
+    toast.show(error.message)
+    return
+  }
   if (error instanceof ApiError && error.code === 'NEED_RESTART') {
     notice.value = {
       text: 'WorkBuddy 的自动化通道没开（需要用调试端口启动一次）。',
@@ -267,6 +289,11 @@ async function handlePickExe() {
   }
 }
 
+function handleLicenseActivated(status: LicenseStatus) {
+  showLicense.value = false
+  toast.show('授权已生效：' + status.message)
+}
+
 async function handleSaveExePath(path: string) {
   try {
     await store.saveExePath(path)
@@ -284,7 +311,12 @@ async function handleSaveExePath(path: string) {
 </script>
 
 <template>
-  <TopBar :version="version" @reveal="handleReveal">
+  <TopBar
+    :version="version"
+    :license="license"
+    @reveal="handleReveal"
+    @license="showLicense = true"
+  >
     <template #connect>
       <PortPanel
         v-model:port="portDraft"
@@ -294,6 +326,14 @@ async function handleSaveExePath(path: string) {
       />
     </template>
   </TopBar>
+
+  <div v-if="showLicenseBanner" class="banner">
+    <span>
+      {{ license.message }}
+      <template v-if="license.holder">（{{ license.holder }}）</template>
+    </span>
+    <button class="btn primary small" type="button" @click="showLicense = true">输入授权码</button>
+  </div>
 
   <ExeBanner
     v-if="showExeBanner"
@@ -367,6 +407,14 @@ async function handleSaveExePath(path: string) {
       />
     </section>
   </main>
+
+  <LicenseDialog
+    v-if="loaded && (licenseLocked || showLicense)"
+    :status="license"
+    :locked="licenseLocked"
+    @close="showLicense = false"
+    @activated="handleLicenseActivated"
+  />
 
   <ToastHost />
 </template>

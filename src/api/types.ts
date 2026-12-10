@@ -109,6 +109,23 @@ export interface PortTestResult {
   env?: EnvInfo | null
 }
 
+/** 授权状态：ok / trial / expiring 可用，其余需要激活 */
+export interface LicenseStatus {
+  state: 'ok' | 'trial' | 'expiring' | 'expired' | 'invalid' | 'missing' | 'clock_error'
+  /** 剩余天数（向上取整；过期或无效为 0） */
+  daysLeft: number
+  /** 到期时间（Unix 秒） */
+  expiresAt: number
+  /** 本机机器码，申请授权时发给作者 */
+  machineCode: string
+  holder: string
+  plan: string
+  /** 直接展示给用户的文案 */
+  message: string
+  /** offline / 将来的 online */
+  source: string
+}
+
 /** GET /api/state 的完整响应 */
 export interface AppStateSnapshot {
   env: EnvInfo
@@ -118,6 +135,7 @@ export interface AppStateSnapshot {
   busy: boolean
   loop: LoopState
   version: string
+  license: LicenseStatus
 }
 
 export interface RunTestInput {

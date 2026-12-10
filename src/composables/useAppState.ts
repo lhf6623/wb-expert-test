@@ -7,6 +7,7 @@ import type {
   AppStateSnapshot,
   EnvInfo,
   ExpertInfo,
+  LicenseStatus,
   LoopInput,
   LoopState,
   ModelOption,
@@ -50,6 +51,17 @@ const EMPTY_LOOP: LoopState = {
   waiting: false,
 }
 
+const EMPTY_LICENSE: LicenseStatus = {
+  state: 'missing',
+  daysLeft: 0,
+  expiresAt: 0,
+  machineCode: '',
+  holder: '',
+  plan: '',
+  message: '',
+  source: 'offline',
+}
+
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -67,6 +79,7 @@ function createAppState() {
   const config = computed(() => snapshot.value?.config ?? EMPTY_CONFIG)
   const runs = computed<Run[]>(() => snapshot.value?.runs ?? [])
   const loop = computed(() => snapshot.value?.loop ?? EMPTY_LOOP)
+  const license = computed<LicenseStatus>(() => snapshot.value?.license ?? EMPTY_LICENSE)
   const version = computed(() => snapshot.value?.version ?? '')
   const busy = computed(() => snapshot.value?.busy ?? false)
   const loaded = computed(() => snapshot.value !== null)
@@ -200,6 +213,27 @@ function createAppState() {
     await refresh()
   }
 
+  /** 激活授权：先就地更新快照，再刷新一次 */
+  async function activateLicense(code: string) {
+    const status = await api.activateLicense(code)
+    applyLicense(status)
+    await refresh()
+    return status
+  }
+
+  /** 选 .lic 文件导入；取消返回 null */
+  async function pickLicenseFile() {
+    const status = await api.pickLicenseFile()
+    if (status) applyLicense(status)
+    await refresh()
+    return status
+  }
+
+  function applyLicense(status: LicenseStatus) {
+    const current = snapshot.value
+    if (current) snapshot.value = { ...current, license: status }
+  }
+
   return {
     // 只读派生状态
     env,
@@ -207,6 +241,7 @@ function createAppState() {
     config,
     runs,
     loop,
+    license,
     version,
     busy,
     loaded,
@@ -231,6 +266,8 @@ function createAppState() {
     detectExe,
     pickExe,
     saveExePath,
+    activateLicense,
+    pickLicenseFile,
   }
 }
 

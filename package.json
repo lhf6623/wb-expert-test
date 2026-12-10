@@ -1,11 +1,13 @@
 {
   "name": "wb-expert-lab",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "dev:maker": "npm run build:web && cargo run --manifest-path src-tauri/Cargo.toml --features issuer,custom-protocol --bin license-maker",
+    "build:maker": "node scripts/build-maker.mjs",
     "dev:web": "vite",
     "build:web": "vue-tsc --noEmit && vite build",
     "preview:web": "vite preview",

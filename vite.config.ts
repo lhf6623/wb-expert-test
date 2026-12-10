@@ -19,5 +19,15 @@ export default defineConfig({
     },
   },
   preview: { host: '127.0.0.1', port: 5273, strictPort: true },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    rollupOptions: {
+      // 主程序 + 独立授权生成器两个入口（license-maker.exe 用 maker.html）
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        maker: fileURLToPath(new URL('./maker.html', import.meta.url)),
+      },
+    },
+  },
 })

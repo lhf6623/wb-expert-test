@@ -5,6 +5,8 @@ pub mod cdp;
 pub mod commands;
 pub mod env;
 pub mod experts;
+pub mod ledger;
+pub mod license;
 pub mod models;
 pub mod state;
 pub mod store;
@@ -61,8 +63,13 @@ pub fn sync_tray(app: &AppHandle) {
     };
     let state = app.state::<state::AppState>();
     let info = auto_loop::snapshot(&state);
-    let text = if info.enabled {
+    let license = license::status(&state);
+    let text = if !license::is_usable(&license.state) {
+        format!("WorkBuddy 测试台 · {}", license.message)
+    } else if info.enabled {
         format!("WorkBuddy 测试台 · 自动循环中（第 {} 轮）", info.count)
+    } else if license.state == "trial" {
+        format!("WorkBuddy 测试台 · 后台待命（试用剩 {} 天）", license.days_left)
     } else {
         "WorkBuddy 测试台 · 后台待命".to_string()
     };
@@ -93,6 +100,15 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
                     let state = app.state::<state::AppState>();
                     !auto_loop::snapshot(&state).enabled
                 };
+                // 未授权时不允许从托盘开启：把窗口叫出来，让用户看到原因
+                if enabled {
+                    let state = app.state::<state::AppState>();
+                    if crate::license::ensure(state.inner()).is_err() {
+                        append_log("tray: loop blocked by license");
+                        show_main(app);
+                        return;
+                    }
+                }
                 auto_loop::set_enabled(app, enabled);
                 append_log(if enabled { "tray: loop on" } else { "tray: loop off" });
             }
@@ -138,6 +154,8 @@ pub fn run() {
             commands::cancel,
             commands::set_loop,
             commands::read_models,
+            commands::activate_license,
+            commands::pick_license_file,
         ])
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
@@ -149,6 +167,10 @@ pub fn run() {
             let config_path = std::env::var("WB_CONFIG_PATH")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| app_data.join("config.json"));
+            // 授权状态独立存放；测试/便携时可用 WB_LICENSE_PATH 指到别处
+            let license_path = std::env::var("WB_LICENSE_PATH")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| app_data.join("license.json"));
 
             std::fs::create_dir_all(&data_dir)?;
             if let Some(parent) = config_path.parent() {
@@ -157,6 +179,7 @@ pub fn run() {
             let app_state = state::AppState::new(
                 data_dir,
                 config_path.clone(),
+                license_path,
                 env!("CARGO_PKG_VERSION").to_string(),
             );
 
@@ -171,6 +194,30 @@ pub fn run() {
             let _ = store::save_runs(&app_state);
 
             app.manage(app_state);
+
+            // 便携版：exe 同目录放一份 .lic 就自动导入；启动时先把授权状态写进日志
+            {
+                let handle = app.handle().clone();
+                let state = handle.state::<state::AppState>();
+                license::import_sidecar(&state);
+                let status = license::tick(&state);
+                append_log(&format!("[license] {}：{}", status.state, status.message));
+            }
+
+            // 授权看门狗：过期 / 时间被回拨时停掉自动循环，别继续跑
+            let watcher = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let status = {
+                        let state = watcher.state::<state::AppState>();
+                        license::tick(&state)
+                    };
+                    if !license::is_usable(&status.state) {
+                        auto_loop::stop_for_license(&watcher, &status.message);
+                    }
+                }
+            });
 
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(format!("WorkBuddy 专家回归测试台 v{}", env!("CARGO_PKG_VERSION")))

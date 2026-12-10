@@ -4,6 +4,7 @@ import type {
   AppConfig,
   AppStateSnapshot,
   EnvInfo,
+  LicenseStatus,
   LoopInput,
   LoopState,
   ModelsResult,
@@ -83,4 +84,9 @@ export const api = {
   reveal: () => call<{ ok: boolean }>('reveal'),
   detectExe: () => call<DetectOutcome>('detect_exe'),
   pickExe: () => call<PickOutcome>('pick_exe'),
+
+  /** 用授权码激活（也接受 .lic 文件的 JSON 原文） */
+  activateLicense: (code: string) => call<LicenseStatus>('activate_license', { code }),
+  /** 选一个 .lic 文件导入；取消返回 null */
+  pickLicenseFile: () => call<LicenseStatus | null>('pick_license_file'),
 }
