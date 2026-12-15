@@ -459,7 +459,7 @@ pub async fn run(
     if !found {
         let body = eval_text(&client, "document.body.innerText", "search").await?;
         let hint = if body.contains("没有找到") || body.contains("无结果") {
-            "市场里没有搜到这位专家，请检查名字是否与市场里显示的一致".to_string()
+            "市场里没有搜到这位专家，请检查专家名是否与市场里显示的文字完全一致".to_string()
         } else {
             let lines: Vec<String> = body
                 .lines()
@@ -468,9 +468,9 @@ pub async fn run(
                 .take(5)
                 .collect();
             if lines.is_empty() {
-                "搜索结果里没出现该专家卡片，请把专家名改成市场卡片上显示的标题。".to_string()
+                "搜索结果里没出现该专家卡片，请把专家名改成市场卡片上显示的标题（需完全一致）。".to_string()
             } else {
-                format!("搜索结果里的卡片标题是：{}。把专家名改成卡片上的标题即可。", lines.join(" / "))
+                format!("搜索结果里的卡片标题是：{}。把专家名改成卡片上的标题，且需完全一致。", lines.join(" / "))
             }
         };
         return Err(RunFailure::new("search", format!("未找到专家：{expert}")).with_hint(hint));

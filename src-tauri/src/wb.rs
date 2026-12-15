@@ -13,12 +13,12 @@ window.__wb = {
   findByText(text, opts) {
     opts = opts || {};
     const exact = opts.exact !== false;
-    const want = String(text).replace(/s+/g, ' ').trim();
+    const want = String(text).replace(/\s+/g, ' ').trim();
     const tags = opts.tags || ['BUTTON','A','DIV','SPAN','LI','H1','H2','H3'];
     const candidates = [];
     for (const el of document.querySelectorAll(tags.join(','))) {
       if (!this.visible(el)) continue;
-      const t = (el.innerText || el.textContent || '').replace(/s+/g, ' ').trim();
+      const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!t) continue;
       const ok = exact ? t === want : t.includes(want);
       if (ok) candidates.push({ el, len: t.length, isBtn: el.tagName === 'BUTTON' || el.tagName === 'A' });
@@ -45,7 +45,7 @@ window.__wb = {
     const el = this.findByText(text, opts);
     if (!el) return null;
     this.clickEl(el);
-    return (el.innerText || el.textContent || '').trim().replace(/s+/g, ' ').slice(0, 40);
+    return (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   },
   setText(el, text) {
     if (!el) return 'no-element';
@@ -140,23 +140,39 @@ window.__wb = {
   },
   // 搜索结果里找专家卡片：排除「没有找到 / 无结果」这类提示文字，
   // 否则查询词出现在提示里会被误当成卡片（会导致点进去后没有「召唤」按钮）
+  // 只看专家卡片的标题，且必须全等。搜索结果会把命中的关键字拆成
+  // span.market-search-highlight：比如「错题喵|高中全科辅导」里的高亮段
+  // 恰好等于查询词，扫全页文字会先点到它、误开别的专家。
+  // 卡片是 article[role=button]，标题是卡片里 class 含 _role_ 的节点。
+  expertTitle(card) {
+    if (!card) return null;
+    for (const el of card.querySelectorAll('[class*="_role_"]')) {
+      if (this.visible(el)) return el;
+    }
+    return null;
+  },
   findExpert(name) {
-    const want = String(name).replace(/s+/g, ' ').trim();
+    const want = String(name).replace(/\s+/g, ' ').trim();
     if (!want) return null;
     const noise = /没有找到|无结果|暂无|搜索不到|未找到/;
-    const scored = [];
-    for (const el of document.querySelectorAll('button,a,div,span,li')) {
-      if (!this.visible(el)) continue;
-      const t = (el.innerText || '').replace(/s+/g, ' ').trim();
-      if (!t || noise.test(t)) continue;
-      if (t.length > want.length + 40) continue;
-      const exact = t === want;
-      if (!exact && !t.startsWith(want)) continue;
-      scored.push({ el, exact, len: t.length });
+    const match = title => {
+      if (!title) return null;
+      const t = (title.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!t || noise.test(t) || t !== want) return null;
+      return title;
+    };
+    for (const card of document.querySelectorAll('article[role="button"]')) {
+      if (!this.visible(card)) continue;
+      const hit = match(this.expertTitle(card));
+      if (hit) return hit;
     }
-    if (!scored.length) return null;
-    scored.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (a.len - b.len));
-    return scored[0].el;
+    // 兜底：卡片结构变了时仍只认标题节点，不回到全页扫字（否则又会点到高亮子串）
+    for (const el of document.querySelectorAll('[class*="_role_"]')) {
+      if (!this.visible(el)) continue;
+      const hit = match(el);
+      if (hit) return hit;
+    }
+    return null;
   }
 };
 'ok'
